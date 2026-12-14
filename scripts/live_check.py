@@ -116,6 +116,16 @@ def main() -> int:
         lambda: applyhome.score_stats(start_month=start_month),
         ("STAT_DE", "SUBSCRPT_AREA_CODE_NM", "AVRG_SCORE"),
     )
+    check(
+        f"연령대별 당첨자 통계(전국, {start_month}~)",
+        lambda: applyhome.age_stats("winners", start_month=start_month),
+        ("STAT_DE",),
+    )
+    check(
+        f"연령대별 신청자 통계(지역별, {start_month}~)",
+        lambda: applyhome.age_stats("applicants", start_month=start_month, by_region=True),
+        ("STAT_DE",),
+    )
 
     print("\n── LH")
     lh = LhClient()

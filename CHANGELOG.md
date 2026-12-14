@@ -11,6 +11,7 @@
 - 시·도 이름 `전남광주통합특별시`(LH가 광주·전남을 묶어 주는 이름)를 `"광주·전남"`으로 맞춥니다. 전에는 `"전남"`으로 바뀌어 `광주`로 찾을 때 빠졌습니다. `same_sido()`는 `"광주·전남"`을 광주·전남 모두와 같다고 봅니다.
 
 ### 추가
+- 실제 API 점검: 청약홈 월별 가점 통계(`score_stats`)를 실제 응답으로 확인했습니다. 점검 스크립트에 연령대별 통계(`age_stats`)를 더했습니다.
 - 공식 MCP Registry 등록용 `server.json`과 README의 `mcp-name` 표시
 - `kr-housing-data` 명령(= `krhousing-mcp`). `uvx --from "kr-housing-data[mcp]" kr-housing-data`로 설치 없이 MCP 서버를 띄울 수 있습니다.
 

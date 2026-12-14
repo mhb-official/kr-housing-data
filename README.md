@@ -242,11 +242,11 @@ env = { KR_HOUSING_SERVICE_KEY = "발급받은 키" }
 
 0.1.0은 첫 공개 버전입니다. 공개 API(클래스·메서드 이름)는 1.0 전까지 바뀔 수 있고, 바뀌면 [CHANGELOG](CHANGELOG.md)에 적습니다.
 
-2026-12-14에 실제 API로 서비스마다 한 번씩 불러 확인했습니다([scripts/live_check.py](scripts/live_check.py)).
+2026-12-15에 실제 API로 서비스마다 한 번씩 불러 확인했습니다([scripts/live_check.py](scripts/live_check.py)).
 
 | 확인됨 | 아직 실제 응답으로 확인하지 못함 |
 |---|---|
-| 청약홈 공고·주택형·경쟁률·특별공급 현황·당첨 가점, LH 공고 목록·상세, 온비드 물건 목록(시·도 조건 포함)·상세·입찰 결과 | 청약홈 월별 통계(`score_stats`, `age_stats`): 공공데이터포털 명세를 보고 만들었습니다 |
+| 청약홈 공고·주택형·경쟁률·특별공급 현황·당첨 가점·월별 가점 통계(`score_stats`), LH 공고 목록·상세, 온비드 물건 목록(시·도 조건 포함)·상세·입찰 결과 | 청약홈 연령대별 통계(`age_stats`): 공공데이터포털 명세를 보고 만들었습니다 |
 
 응답이 설명과 다르면 [이슈](https://github.com/mhb-official/kr-housing-data/issues)로 알려 주세요.
 

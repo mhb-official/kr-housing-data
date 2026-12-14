@@ -152,10 +152,10 @@ See [examples/with_publicdatareader.py](examples/with_publicdatareader.py) for u
 ## Status
 
 0.1.0 is the first public release; the API may change before 1.0 (see [CHANGELOG](CHANGELOG.md)).
-On 2026-12-14 every service was called once against the live APIs ([scripts/live_check.py](scripts/live_check.py)).
-Verified: Applyhome notices, unit types, competition, special supply, winning scores; LH notices and details;
-Onbid items (including the province filter), details and bid results. Not yet verified live: the Applyhome monthly
-statistics (`score_stats`, `age_stats`), which follow the portal's published spec. Please open an issue if you see a mismatch.
+On 2026-12-15 every service was called once against the live APIs ([scripts/live_check.py](scripts/live_check.py)).
+Verified: Applyhome notices, unit types, competition, special supply, winning scores, monthly score statistics
+(`score_stats`); LH notices and details; Onbid items (including the province filter), details and bid results.
+Not yet verified live: the Applyhome age-group statistics (`age_stats`), which follow the portal's published spec. Please open an issue if you see a mismatch.
 
 Tests run on fake responses only; CI never calls the real APIs.
 
