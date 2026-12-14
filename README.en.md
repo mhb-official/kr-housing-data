@@ -128,6 +128,7 @@ The service key is read only from `KR_HOUSING_SERVICE_KEY`; without it, tools re
 
 With [uv](https://docs.astral.sh/uv/): `"command": "uvx", "args": ["--from", "kr-housing-data[mcp]", "kr-housing-data"]` (`kr-housing-data` is the same command as `krhousing-mcp`).
 Listed on the official [MCP Registry](https://registry.modelcontextprotocol.io) as `io.github.mhb-official/kr-housing-data`.
+Try it on [Glama](https://glama.ai/mcp/servers/mhb-official/kr-housing-data): browse the tools and quality score, and test the server online with the [MCP Inspector](https://glama.ai/mcp/inspector).
 
 **Claude Code**
 

@@ -208,6 +208,8 @@ krhousing-mcp   # stdio로 실행
 [uv](https://docs.astral.sh/uv/)가 있으면 설치 없이 `"command": "uvx", "args": ["--from", "kr-housing-data[mcp]", "kr-housing-data"]`로도 됩니다(`kr-housing-data`는 `krhousing-mcp`와 같은 명령입니다).
 공식 [MCP Registry](https://registry.modelcontextprotocol.io)에는 `io.github.mhb-official/kr-housing-data`로 올라가 있습니다.
 
+**Glama에서 미리 보기** — [Glama](https://glama.ai/mcp/servers/mhb-official/kr-housing-data)에서 도구 목록과 품질 점수를 보고, [MCP Inspector](https://glama.ai/mcp/inspector)로 설치 없이 써 볼 수 있습니다.
+
 **Claude Code**
 
 ```bash
