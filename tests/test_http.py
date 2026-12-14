@@ -1,0 +1,96 @@
+import httpx
+import pytest
+
+from kr_housing_data._key import resolve_service_key
+from kr_housing_data.cache import FileCache, MemoryCache
+from kr_housing_data.errors import ApiError, RateLimitError, ServiceKeyError
+
+GATEWAY_KEY_ERROR = """<OpenAPI_ServiceResponse><cmmMsgHeader><errMsg>SERVICE ERROR</errMsg>
+<returnAuthMsg>SERVICE_KEY_IS_NOT_REGISTERED_ERROR</returnAuthMsg><returnReasonCode>30</returnReasonCode>
+</cmmMsgHeader></OpenAPI_ServiceResponse>"""
+
+
+def test_retries_then_succeeds(make_http):
+    calls = {"n": 0}
+
+    def flaky(_request):
+        calls["n"] += 1
+        if calls["n"] < 3:
+            return httpx.Response(503, text="busy")
+        return httpx.Response(200, json={"ok": True})
+
+    waits = []
+    http, _ = make_http(flaky, sleep=waits.append, backoff=1.0)
+    assert http.get("https://example.test/a", {}) == {"ok": True}
+    assert waits == [1.0, 2.0]
+
+
+def test_gives_up_after_max_retries(make_http):
+    http, server = make_http(lambda _r: httpx.Response(429, text="slow down"), max_retries=2)
+    with pytest.raises(RateLimitError):
+        http.get("https://example.test/a", {})
+    assert len(server.requests) == 3
+
+
+def test_transport_error_message_hides_key(make_http):
+    def boom(request):
+        raise httpx.ConnectError("failed", request=request)
+
+    http, _ = make_http(boom, max_retries=0)
+    with pytest.raises(ApiError) as info:
+        http.get("https://example.test/a", {"q": 1})
+    assert "test-key-not-real" not in str(info.value)
+    assert "ConnectError" in str(info.value)
+
+
+def test_gateway_xml_key_error(make_http):
+    http, _ = make_http(lambda _r: httpx.Response(200, text=GATEWAY_KEY_ERROR))
+    with pytest.raises(ServiceKeyError):
+        http.get("https://example.test/a", {})
+
+
+def test_odcloud_401(make_http):
+    http, _ = make_http(lambda _r: httpx.Response(401, json={"code": -4, "msg": "등록되지 않은 인증키 입니다."}))
+    with pytest.raises(ServiceKeyError) as info:
+        http.get("https://example.test/a", {})
+    assert "등록되지 않은" in str(info.value)
+
+
+def test_xml_body_becomes_dict(make_http):
+    xml = "<response><body><items><item><a>1</a></item><item><a>2</a></item></items></body></response>"
+    http, _ = make_http(lambda _r: httpx.Response(200, text=xml))
+    body = http.get("https://example.test/a", {})
+    assert body == {"response": {"body": {"items": {"item": [{"a": "1"}, {"a": "2"}]}}}}
+
+
+def test_memory_cache_skips_second_request(make_http):
+    http, server = make_http(lambda _r: httpx.Response(200, json={"n": 1}), cache=MemoryCache())
+    http.get("https://example.test/a", {"x": 1})
+    http.get("https://example.test/a", {"x": 1})
+    http.get("https://example.test/a", {"x": 2})
+    assert len(server.requests) == 2
+
+
+def test_file_cache_round_trip(tmp_path):
+    cache = FileCache(tmp_path, ttl=None)
+    assert cache.get("k") is None
+    cache.set("k", {"한글": [1, 2]})
+    assert cache.get("k") == {"한글": [1, 2]}
+
+
+def test_service_key_from_env(monkeypatch):
+    monkeypatch.delenv("KR_HOUSING_SERVICE_KEY", raising=False)
+    monkeypatch.delenv("DATA_GO_KR_SERVICE_KEY", raising=False)
+    with pytest.raises(ServiceKeyError):
+        resolve_service_key()
+    monkeypatch.setenv("DATA_GO_KR_SERVICE_KEY", "abc%2Bdef%3D%3D")
+    assert resolve_service_key() == "abc+def=="
+    assert resolve_service_key("direct") == "direct"
+
+
+def test_real_network_is_blocked_in_tests():
+    from kr_housing_data._http import HttpClient
+
+    http = HttpClient("k", max_retries=0, sleep=lambda _s: None)
+    with pytest.raises(AssertionError, match="실제 네트워크"):
+        http.get("https://api.odcloud.kr/api/x", {})

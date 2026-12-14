@@ -1,0 +1,117 @@
+# kr-housing-data
+
+[![CI](https://github.com/mhb-official/kr-housing-data/actions/workflows/ci.yml/badge.svg)](https://github.com/mhb-official/kr-housing-data/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
+**A Python client for Korean public housing-subscription and public-auction data.** [한국어](README.md)
+
+It wraps the Open APIs published on Korea's public data portal (data.go.kr) and returns tidy, typed records.
+
+- **Applyhome / 청약홈 (Korea Real Estate Board)**: new-housing subscription notices, unit types and prices,
+  competition rates, special-supply applications, winning point scores, monthly winner statistics
+- **LH / 한국토지주택공사 (Korea Land & Housing Corp.)**: sale and rental notices, attachments, application windows
+- **Onbid / 온비드 (KAMCO)**: real-estate public-auction listings, item details, bid results
+
+## What it normalizes
+
+| Raw API | This library |
+|---|---|
+| Dates as `2026-11-20`, `20261120`, `2026.11.20`, `202611201000` | `datetime.date` / `datetime` |
+| Applyhome prices in units of 10,000 KRW as strings (`"98,500"`) | KRW `int` (`985_000_000`) |
+| Area hidden in the unit type (`"084.9904A"`) | `exclusive_area_m2=84.9904` |
+| Province names as `서울` / `서울특별시` / full addresses | short name (`서울`) |
+| Different paging per service | iterates to the end automatically |
+| Transient failures (429, 5xx, dropped connections) | retries with exponential backoff |
+| Key errors returned as HTTP 200 + XML | `ServiceKeyError` |
+| Service key embedded in request URLs | never included in exception messages |
+
+Every record keeps the original row in `raw`.
+
+## Install
+
+```bash
+pip install kr-housing-data            # once published on PyPI
+pip install "kr-housing-data[pandas]"  # with DataFrame export
+```
+
+Python 3.10+. The only dependency is `httpx`.
+
+## Service key
+
+Sign up at [data.go.kr](https://www.data.go.kr) and request access ("활용신청") to each service you need.
+One account key works for all of them once each service is approved.
+
+| Area | Service | Portal ID | Methods |
+|---|---|---|---|
+| Applyhome | Subscription notices and unit types | [15098547](https://www.data.go.kr/data/15098547/openapi.do) | `notices`, `notice`, `house_types` |
+| Applyhome | Competition rates, special supply, winning scores | [15098905](https://www.data.go.kr/data/15098905/openapi.do) | `competition`, `special_supply_status`, `winning_scores` |
+| Applyhome | Monthly applicant / winner statistics | [15110812](https://www.data.go.kr/data/15110812/openapi.do) | `score_stats`, `age_stats` |
+| LH | Sale / rental notice list | [15058530](https://www.data.go.kr/data/15058530/openapi.do) | `notices` |
+| LH | Notice details | [15057999](https://www.data.go.kr/data/15057999/openapi.do) | `detail` |
+| Onbid | Real-estate item list | [15157207](https://www.data.go.kr/data/15157207/openapi.do) | `items` |
+| Onbid | Real-estate item detail | [15157247](https://www.data.go.kr/data/15157247/openapi.do) | `detail` |
+| Onbid | Bid results | [15157252](https://www.data.go.kr/data/15157252/openapi.do) | `bid_results` |
+
+Pass the key as an argument or set an environment variable. Both the "encoded" and "decoded" key work.
+
+```bash
+export KR_HOUSING_SERVICE_KEY="your-key"
+```
+
+## Quick start
+
+```python
+from datetime import date
+from kr_housing_data import ApplyhomeClient, LhClient, OnbidClient, to_dataframe
+
+with ApplyhomeClient() as client:
+    notices = client.notices(month="2027-01", region="서울")          # announced in Jan 2027, Seoul
+    accepting = client.notices(month="2027-01", by="reception")       # application window overlaps Jan
+    types = client.house_types(notices[0].house_manage_no)            # units and top price (KRW)
+    rates = client.competition(notices[0].house_manage_no)            # by rank and residence
+    scores = client.winning_scores(notices[0].house_manage_no)        # lowest / highest / average points
+    df = to_dataframe(notices)
+
+with LhClient() as client:
+    lh = client.notices(date(2027, 1, 1), date(2027, 1, 31), types=["rental"], region="경기")
+    detail = client.detail(lh[0])                                     # attachments, application window
+
+with OnbidClient() as client:
+    items = client.items(region="서울", bid_start=date(2027, 1, 1), bid_end=date(2027, 1, 31), limit=50)
+    results = client.bid_results(date(2027, 1, 1), date(2027, 1, 31))  # winning bids and ratios
+```
+
+Notice kinds: `apt`, `remainder` (unranked / leftover units / cancelled-contract resupply), `officetel`,
+`rental` (public-supported private rental), `optional`.
+
+Caching: `ApplyhomeClient(cache=MemoryCache(ttl=600))` or `cache=FileCache("~/.cache/krhousing")`.
+Cache keys never contain the service key.
+
+## Command line
+
+```bash
+krhousing cheongyak --region 서울 --month 2027-01
+krhousing competition 2027000011 --format csv
+krhousing lh --month 2027-01 --type rental --region 경기
+krhousing onbid --region 서울 --month 2027-01 --limit 20 --format json
+```
+
+## Real-transaction prices
+
+Ministry of Land real-transaction prices are already covered well by
+[PublicDataReader](https://github.com/WooilJeong/PublicDataReader), so they are not duplicated here.
+See [examples/with_publicdatareader.py](examples/with_publicdatareader.py) for using both together.
+
+## Status
+
+0.1.0 is the first public release; the API may change before 1.0 (see [CHANGELOG](CHANGELOG.md)).
+Applyhome notices/competition and LH notices follow handling used in production. Onbid and the Applyhome
+score/statistics endpoints are built from the portal's published specs and are being verified against live
+responses — please open an issue if you see a mismatch.
+
+Tests run on fake responses only; CI never calls the real APIs.
+
+## License
+
+[MIT](LICENSE). The data itself is subject to each data.go.kr service's terms. This is an unofficial tool
+and is not affiliated with any of the agencies above.

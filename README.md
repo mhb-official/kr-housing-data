@@ -1,0 +1,199 @@
+# kr-housing-data
+
+[![CI](https://github.com/mhb-official/kr-housing-data/actions/workflows/ci.yml/badge.svg)](https://github.com/mhb-official/kr-housing-data/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
+**한국 청약·공매 공공데이터를 파이썬에서 바로 쓰는 라이브러리**입니다. [English](README.en.md)
+
+공공데이터포털(data.go.kr)의 청약홈·LH·온비드 OpenAPI를 감싸서, 응답을 정리된 자료형으로 돌려줍니다.
+
+- **청약홈(한국부동산원)**: 분양 공고, 주택형별 분양가, 경쟁률, 특별공급 신청 현황, 당첨 가점, 월별 당첨자 통계
+- **LH(한국토지주택공사)**: 분양·임대 공고 목록, 첨부 공고문, 청약 접수 기간
+- **온비드(한국자산관리공사)**: 부동산 공매 물건, 물건 상세, 입찰 결과(낙찰가·낙찰가율)
+
+같은 API를 쓰는 개인 도구가 많지만, 다들 페이지 넘김·날짜 형식·오류 처리를 처음부터 다시 짭니다.
+이 라이브러리는 그 반복을 없애려고 만들었습니다.
+
+## 무엇을 맞춰 주나
+
+| 문제 | 이 라이브러리 |
+|---|---|
+| 날짜가 `2026-11-20`, `20261120`, `2026.11.20`, `202611201000` 등 제각각 | 모두 `datetime.date` / `datetime` |
+| 청약홈 분양가는 만원 단위 문자열(`"98,500"`) | 원 단위 `int` (`985_000_000`) |
+| 주택형 `"084.9904A"`에 면적이 섞여 있음 | `exclusive_area_m2=84.9904` |
+| 시·도 이름이 `서울` / `서울특별시` / 주소 문자열로 다름 | 짧은 이름(`서울`)으로 통일 |
+| 서비스마다 다른 페이지 넘김 | 자동으로 끝까지 |
+| 일시적 오류(429, 5xx, 연결 끊김) | 지수 백오프로 재시도 |
+| 키 오류가 상태 200 + XML로 옴 | `ServiceKeyError` 예외 |
+| 서비스 키가 요청 주소에 실려 오류 문구로 샘 | 예외 문구에 주소·키를 넣지 않음 |
+
+원래 응답 행은 모든 자료형의 `raw`에 그대로 남아 있습니다.
+
+## 설치
+
+```bash
+pip install kr-housing-data            # PyPI 공개 후
+pip install "kr-housing-data[pandas]"  # DataFrame 변환까지
+```
+
+파이썬 3.10 이상, 의존성은 `httpx` 하나입니다.
+
+## 서비스 키
+
+[공공데이터포털](https://www.data.go.kr)에서 쓸 서비스마다 **활용신청**을 하고 키를 받습니다.
+한 계정의 키 하나로 아래 서비스를 모두 쓸 수 있습니다(서비스별 승인은 따로 받아야 합니다).
+
+| 영역 | 서비스 내용 | 포털 번호 | 이 라이브러리 |
+|---|---|---|---|
+| 청약홈 | 분양정보(공고·주택형) | [15098547](https://www.data.go.kr/data/15098547/openapi.do) | `notices`, `notice`, `house_types` |
+| 청약홈 | 경쟁률·특별공급 신청현황·당첨 가점 | [15098905](https://www.data.go.kr/data/15098905/openapi.do) | `competition`, `special_supply_status`, `winning_scores` |
+| 청약홈 | 청약 신청·당첨자 월별 통계 | [15110812](https://www.data.go.kr/data/15110812/openapi.do) | `score_stats`, `age_stats` |
+| LH | 분양임대공고문 목록 | [15058530](https://www.data.go.kr/data/15058530/openapi.do) | `notices` |
+| LH | 공고별 상세정보 | [15057999](https://www.data.go.kr/data/15057999/openapi.do) | `detail` |
+| 온비드 | 부동산 물건목록 | [15157207](https://www.data.go.kr/data/15157207/openapi.do) | `items` |
+| 온비드 | 부동산 물건상세 | [15157247](https://www.data.go.kr/data/15157247/openapi.do) | `detail` |
+| 온비드 | 물건 입찰결과목록 | [15157252](https://www.data.go.kr/data/15157252/openapi.do) | `bid_results` |
+
+키는 환경변수나 인자로 넣습니다. "인코딩 키"와 "디코딩 키" 어느 쪽이든 됩니다.
+
+```bash
+export KR_HOUSING_SERVICE_KEY="발급받은 키"
+```
+
+```python
+from kr_housing_data import ApplyhomeClient
+client = ApplyhomeClient(service_key="발급받은 키")  # 또는 환경변수
+```
+
+## 빠른 시작
+
+### 청약홈
+
+```python
+from kr_housing_data import ApplyhomeClient
+
+with ApplyhomeClient() as client:
+    # 2027년 1월에 모집공고가 난 서울 공고(모든 유형)
+    notices = client.notices(month="2027-01", region="서울")
+    for n in notices:
+        print(n.house_manage_no, n.kind.value, n.name, n.total_units, n.reception_start, n.reception_end)
+
+    # 접수 기간이 1월과 겹치는 APT·무순위 공고
+    open_now = client.notices(month="2027-01", kinds=["apt", "무순위"], by="reception")
+
+    first = notices[0]
+    for t in client.house_types(first.house_manage_no):     # 주택형별 세대수·분양 최고가(원)
+        print(t.house_type, t.exclusive_area_m2, t.general_units, t.top_price_won)
+    for row in client.competition(first.house_manage_no):   # 순위·거주지역별 경쟁률
+        print(row.house_type, row.rank, row.residence, row.applicants, row.rate)
+    for s in client.winning_scores(first.house_manage_no):  # 주택형별 최저·최고·평균 당첨 가점
+        print(s.house_type, s.residence, s.lowest, s.highest, s.average)
+
+    # 월별 지역별 가점제 당첨자 가점 통계
+    stats = client.score_stats(start_month="2026-01", end_month="2026-12", region="서울")
+```
+
+공고 유형(`kinds`): `apt`(APT), `remainder`(무순위·잔여세대·계약취소 재공급), `officetel`(오피스텔·도시형),
+`rental`(공공지원 민간임대), `optional`(임의공급). 한글 별칭(`"무순위"`, `"오피스텔"` 등)도 받습니다.
+
+### LH
+
+```python
+from datetime import date
+from kr_housing_data import LhClient
+
+with LhClient() as client:
+    notices = client.notices(date(2027, 1, 1), date(2027, 1, 31), types=["임대"], region="경기")
+    for n in notices:
+        print(n.pan_id, n.detail_type_name, n.name, n.status, n.closes_on)
+    detail = client.detail(notices[0])
+    print(detail.reception_start, detail.reception_end, detail.notice_pdf())
+```
+
+공고유형: `토지`, `분양`, `임대`, `주거복지`, `상가`, `신혼희망타운`(또는 `NoticeType` 열거형).
+
+### 온비드 공매
+
+```python
+from datetime import date
+from kr_housing_data import OnbidClient
+
+with OnbidClient() as client:
+    items = client.items(region="서울", bid_start=date(2027, 1, 1), bid_end=date(2027, 1, 31),
+                         property_types=["압류재산"], limit=50)
+    for item in items:
+        print(item.cltr_mng_no, item.location, item.usage, item.appraised_won, item.min_bid_won,
+              item.min_bid_ratio, item.failed_count, item.bid_end)
+
+    detail = client.detail(items[0].cltr_mng_no, items[0].pbct_cdtn_no)
+    results = client.bid_results(date(2027, 1, 1), date(2027, 1, 31), region="서울")  # 낙찰가·낙찰가율
+```
+
+### pandas
+
+```python
+from kr_housing_data import ApplyhomeClient, to_dataframe
+
+df = to_dataframe(ApplyhomeClient().notices(month="2027-01"))
+```
+
+### 캐시
+
+```python
+from kr_housing_data import ApplyhomeClient, FileCache, MemoryCache
+
+client = ApplyhomeClient(cache=MemoryCache(ttl=600))             # 프로세스 안에서 10분
+client = ApplyhomeClient(cache=FileCache("~/.cache/krhousing"))  # 파일로 1시간
+```
+
+캐시 열쇠에는 서비스 키가 들어가지 않습니다.
+
+## 명령줄 도구
+
+```bash
+krhousing cheongyak --region 서울 --month 2027-01
+krhousing cheongyak --month 2027-01 --kind apt --kind remainder --by reception --format csv > jan.csv
+krhousing types 2027000011
+krhousing competition 2027000011
+krhousing scores 2027000011 --residence 해당지역
+krhousing lh --month 2027-01 --type 임대 --region 경기
+krhousing onbid --region 서울 --month 2027-01 --type 압류재산 --limit 20
+krhousing onbid-results --month 2027-01 --region 서울 --format json
+```
+
+모든 명령은 `--format table|json|csv`, `--service-key`, `--cache-dir`를 받습니다.
+
+## 국토부 실거래가와 함께 쓰기
+
+실거래가는 이미 [PublicDataReader](https://github.com/WooilJeong/PublicDataReader)가 잘 다루므로
+이 라이브러리에 넣지 않았습니다. 함께 쓰는 예시는 [examples/with_publicdatareader.py](examples/with_publicdatareader.py)에 있습니다.
+
+## 알아 둘 점
+
+- **청약홈 날짜 조건 형식**: APT·무순위·오피스텔은 `2026-11-20`, 민간임대·임의공급은 `20261120`을 받습니다.
+  틀리면 오류 없이 0건이 와서, 라이브러리가 유형별로 맞춰 보냅니다.
+- **청약홈 자료 공백**: 가끔 표 하나가 통째로 빈 채로 옵니다. `notices(..., strict=True)`를 주면
+  31일 넘는 기간에 APT·무순위가 0건일 때 `ApiError`를 던집니다.
+- **LH 날짜 조건**: 포털 설명과 달리 실제로 걸리는 이름은 `PAN_ST_DT`·`PAN_ED_DT`입니다.
+  조건이 무시되면 최근 2개월이 조용히 오므로, 응답에 되돌아온 조건으로 확인하고 다르면 예외를 던집니다.
+- **LH 지역코드**: 광주와 전남은 LH에서 한 코드(`12`)로 묶여 있습니다.
+- **온비드 최저입찰가**: "비공개"로 오는 물건이 있습니다. 그때 `min_bid_won`은 `None`이고 원문은 `min_bid_text`에 있습니다.
+
+## 개발 상태
+
+0.1.0은 첫 공개 버전입니다. 공개 API(클래스·메서드 이름)는 1.0 전까지 바뀔 수 있고, 바뀌면 [CHANGELOG](CHANGELOG.md)에 적습니다.
+
+- 청약홈 분양정보·경쟁률·특별공급 현황, LH 공고 목록·상세는 운영 환경에서 쓰던 처리 방식을 옮겼습니다.
+- 온비드, 청약홈 당첨 가점·월별 통계는 공공데이터포털 명세(Swagger·활용가이드)를 보고 만들었고,
+  실제 응답으로 더 확인하는 중입니다. 다른 점을 발견하시면 [이슈](https://github.com/mhb-official/kr-housing-data/issues)로 알려 주세요.
+
+테스트는 가짜 응답으로만 돕니다. CI는 실제 API를 부르지 않습니다.
+
+## 기여
+
+[CONTRIBUTING.md](CONTRIBUTING.md)를 보세요. 버그 제보, 새 API 추가, 문서 개선 모두 환영합니다.
+
+## 라이선스
+
+[MIT](LICENSE). 데이터 자체의 이용 조건은 공공데이터포털의 각 서비스 이용허락범위를 따릅니다.
+이 라이브러리는 각 기관과 관계없는 비공식 도구입니다.

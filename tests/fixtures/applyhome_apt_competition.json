@@ -1,0 +1,11 @@
+{
+  "page": 1, "perPage": 200, "totalCount": 3, "currentCount": 3, "matchCount": 3,
+  "data": [
+    {"HOUSE_MANAGE_NO": "2027000011", "MODEL_NO": "01", "HOUSE_TY": "059.9800A", "SUBSCRPT_RANK_CODE": 1,
+     "RESIDE_SECD": "01", "RESIDE_SENM": "해당지역", "SUPLY_HSHLDCO": 120, "REQ_CNT": 3600, "CMPET_RATE": "30.00"},
+    {"HOUSE_MANAGE_NO": "2027000011", "MODEL_NO": "01", "HOUSE_TY": "059.9800A", "SUBSCRPT_RANK_CODE": 1,
+     "RESIDE_SECD": "03", "RESIDE_SENM": "기타지역", "SUPLY_HSHLDCO": 120, "REQ_CNT": 900, "CMPET_RATE": ""},
+    {"HOUSE_MANAGE_NO": "2027000011", "MODEL_NO": "02", "HOUSE_TY": "084.9904B", "SUBSCRPT_RANK_CODE": 1,
+     "RESIDE_SECD": "01", "RESIDE_SENM": "해당지역", "SUPLY_HSHLDCO": 80, "REQ_CNT": 69, "CMPET_RATE": "(△11)"}
+  ]
+}

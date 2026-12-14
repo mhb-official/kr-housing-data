@@ -1,0 +1,16 @@
+[
+  {"dsSch": [{"PAN_ST_DT": "20270101", "PAN_ED_DT": "20270131", "PG_SZ": "100", "PAGE": "1"}]},
+  {"resHeader": [{"SS_CODE": "Y", "RS_DTTM": "20270201090000"}],
+   "dsList": [
+     {"RNUM": "1", "UPP_AIS_TP_CD": "06", "UPP_AIS_TP_NM": "임대주택", "AIS_TP_CD": "07", "AIS_TP_CD_NM": "국민임대",
+      "PAN_ID": "0000060001", "PAN_NM": "가상지구 국민임대주택 예비입주자 모집", "CNP_CD_NM": "경기도",
+      "PAN_NT_ST_DT": "2027.01.12", "CLSG_DT": "2027.01.30", "PAN_DT": "20270112", "PAN_SS": "접수중",
+      "ALL_CNT": "2", "DTL_URL": " https://apply.lh.or.kr/example?panId=0000060001",
+      "SPL_INF_TP_CD": "063", "CCR_CNNT_SYS_DS_CD": "03"},
+     {"RNUM": "2", "UPP_AIS_TP_CD": "05", "UPP_AIS_TP_NM": "분양주택", "AIS_TP_CD": "05", "AIS_TP_CD_NM": "분양주택",
+      "PAN_ID": "0000050002", "PAN_NM": "가상지구 공공분양", "CNP_CD_NM": "서울특별시",
+      "PAN_NT_ST_DT": "2027.01.05", "CLSG_DT": "2027.01.20", "PAN_DT": "20270105", "PAN_SS": "접수마감",
+      "ALL_CNT": "2", "DTL_URL": "https://apply.lh.or.kr/example?panId=0000050002",
+      "SPL_INF_TP_CD": "050", "CCR_CNNT_SYS_DS_CD": "02"}
+   ]}
+]

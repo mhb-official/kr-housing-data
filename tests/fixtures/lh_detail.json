@@ -1,0 +1,15 @@
+[
+  {"dsSch": [{"PAN_ID": "0000060001"}]},
+  {"resHeader": [{"SS_CODE": "Y"}],
+   "dsAhflInfo": [
+     {"SL_PAN_AHFL_DS_CD_NM": "공고문(PDF)", "CMN_AHFL_NM": "가상지구 모집공고문.pdf",
+      "AHFL_URL": "https://apply.lh.or.kr/lhFile.do?fileid=61234567"},
+     {"SL_PAN_AHFL_DS_CD_NM": "기타", "CMN_AHFL_NM": "배치도.jpg", "AHFL_URL": "https://apply.lh.or.kr/lhFile.do?fileid=61234568"},
+     {"SL_PAN_AHFL_DS_CD_NM": "정정공고문(PDF)", "CMN_AHFL_NM": "정정 안내.pdf",
+      "AHFL_URL": "https://apply.lh.or.kr/lhFile.do?fileid=61234569"}
+   ],
+   "dsSplScdl": [
+     {"HS_SBSC_ACP_TRG_CD_NM": "사전청약 당첨자", "ACP_DTTM": "2027.01.13 10:00 ~ 2027.01.13 17:00"},
+     {"HS_SBSC_ACP_TRG_CD_NM": "일반", "ACP_DTTM": "2027.01.20 10:00 ~ 2027.01.22 17:00"}
+   ]}
+]

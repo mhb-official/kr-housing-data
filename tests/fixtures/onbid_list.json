@@ -1,0 +1,18 @@
+{
+  "header": {"resultCode": "00", "resultMsg": "NORMAL_CODE"},
+  "body": {
+    "items": {"item": [
+      {"cltrMngNo": "2026-01234-001", "pbctCdtnNo": 1234567, "onbidCltrno": "1700001", "onbidCltrNm": "서울특별시 가상구 가상동 12-3 대지",
+       "lctnSdnm": "서울특별시", "lctnSggnm": "가상구", "lctnEmdNm": "가상동",
+       "prptDivCd": "0007", "prptDivNm": "압류재산", "dspsMthodNm": "매각",
+       "cltrUsgLclsCtgrNm": "토지", "cltrUsgMclsCtgrNm": "대지", "cltrUsgSclsCtgrNm": "",
+       "apslEvlAmt": 512000000, "lowstBidPrcIndctCont": "409,600,000", "apslPrcCtrsLowstBidRto": "80",
+       "cltrBidBgngDt": "202701111000", "cltrBidEndDt": "202701131700",
+       "landSqms": "132.5", "bldSqms": "0", "usbdNft": 2, "pbctStatNm": "입찰진행중", "orgNm": "가상세무서",
+       "thnlImgUrlAdr": "https://example.test/thumb.jpg"},
+      {"cltrMngNo": "2026-09999-002", "pbctCdtnNo": 7654321, "onbidCltrNm": "비공개 물건",
+       "lctnSdnm": "경기도", "apslEvlAmt": "0", "lowstBidPrcIndctCont": "비공개"}
+    ]},
+    "numOfRows": 100, "pageNo": 1, "totalCount": 2
+  }
+}

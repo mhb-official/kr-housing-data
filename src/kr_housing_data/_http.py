@@ -1,0 +1,171 @@
+"""공공데이터포털 요청: 재시도, 캐시, 오류 해석.
+
+공공데이터포털은 같은 포털 안에서도 응답 모양이 제각각이다.
+
+- ``api.odcloud.kr``: JSON. 실패하면 ``{"code": -4, "msg": "..."}``와 4xx 상태.
+- ``apis.data.go.kr``: 서비스마다 JSON 또는 XML. 게이트웨이가 키를 거부하면 상태 200에
+  ``<OpenAPI_ServiceResponse>`` XML을 돌려준다.
+
+여기서는 본문을 JSON이든 XML이든 파이썬 dict/list로 바꾸고, 실패 신호를 예외로 바꾼다.
+"""
+
+from __future__ import annotations
+
+import time
+import xml.etree.ElementTree as ET
+from collections.abc import Callable
+from typing import Any
+
+import httpx
+
+from . import __version__
+from .cache import Cache, cache_key
+from .errors import ApiError, RateLimitError, ServiceKeyError
+
+RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
+_KEY_ERRORS = {
+    "SERVICE_KEY_IS_NOT_REGISTERED_ERROR",
+    "SERVICE_ACCESS_DENIED_ERROR",
+    "UNREGISTERED_IP_ERROR",
+    "DEADLINE_HAS_EXPIRED_ERROR",
+}
+_LIMIT_ERRORS = {
+    "LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERROR",
+    "LIMITED_NUMBER_OF_SERVICE_REQUESTS_PER_SECOND_EXCEEDS_ERROR",
+}
+
+
+def xml_to_obj(element: ET.Element) -> Any:
+    """XML 요소를 dict로. 같은 이름의 자식이 여럿이면 list로 묶는다. 잎은 문자열."""
+    children = list(element)
+    if not children:
+        return (element.text or "").strip()
+    result: dict[str, Any] = {}
+    for child in children:
+        value = xml_to_obj(child)
+        if child.tag in result:
+            existing = result[child.tag]
+            if not isinstance(existing, list):
+                result[child.tag] = [existing]
+            result[child.tag].append(value)
+        else:
+            result[child.tag] = value
+    return result
+
+
+def parse_body(response: httpx.Response) -> Any:
+    text = response.text.strip()
+    if not text:
+        raise ApiError("API가 빈 응답을 돌려줬습니다.", status_code=response.status_code)
+    if text[0] in "{[":
+        try:
+            return response.json()
+        except ValueError:
+            raise ApiError("API 응답(JSON)을 해석하지 못했습니다.", status_code=response.status_code) from None
+    if text[0] == "<":
+        try:
+            root = ET.fromstring(text)
+        except ET.ParseError:
+            raise ApiError("API 응답(XML)을 해석하지 못했습니다.", status_code=response.status_code) from None
+        return {root.tag: xml_to_obj(root)}
+    raise ApiError("API 응답 형식을 알 수 없습니다.", status_code=response.status_code)
+
+
+def _gateway_error(body: Any) -> None:
+    """``OpenAPI_ServiceResponse``(게이트웨이 오류)를 예외로."""
+    if not isinstance(body, dict) or "OpenAPI_ServiceResponse" not in body:
+        return
+    header = (body["OpenAPI_ServiceResponse"] or {}).get("cmmMsgHeader") or {}
+    code = str(header.get("returnAuthMsg") or header.get("errMsg") or "UNKNOWN")
+    reason = str(header.get("returnReasonCode") or "")
+    if code in _KEY_ERRORS:
+        raise ServiceKeyError(f"공공데이터포털이 서비스 키를 거부했습니다({code}). 활용신청 승인 여부를 확인하세요.")
+    if code in _LIMIT_ERRORS:
+        raise RateLimitError(f"호출 한도를 넘었습니다({code}).", code=reason or code)
+    raise ApiError(f"공공데이터포털 오류({code}).", code=reason or code)
+
+
+class HttpClient:
+    """재시도·캐시를 갖춘 GET 전용 클라이언트."""
+
+    def __init__(
+        self,
+        service_key: str,
+        *,
+        key_param: str = "serviceKey",
+        timeout: float = 20.0,
+        max_retries: int = 3,
+        backoff: float = 0.5,
+        cache: Cache | None = None,
+        transport: httpx.BaseTransport | None = None,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self._key = service_key
+        self.key_param = key_param
+        self.max_retries = max_retries
+        self.backoff = backoff
+        self.cache = cache
+        self._sleep = sleep
+        self._client = httpx.Client(
+            timeout=timeout,
+            transport=transport,
+            headers={"User-Agent": f"kr-housing-data/{__version__}", "Accept": "application/json, application/xml"},
+        )
+
+    def close(self) -> None:
+        self._client.close()
+
+    def get(self, url: str, params: dict[str, Any], *, key_param: str | None = None, label: str = "") -> Any:
+        key = None
+        if self.cache is not None:
+            key = cache_key(url, params)
+            cached = self.cache.get(key)
+            if cached is not None:
+                return cached
+        query = {(key_param or self.key_param): self._key, **params}
+        label = label or url.rsplit("/", 1)[-1]
+        last_error: Exception | None = None
+        for attempt in range(self.max_retries + 1):
+            if attempt:
+                self._sleep(self.backoff * (2 ** (attempt - 1)))
+            try:
+                response = self._client.get(url, params=query)
+            except httpx.TransportError as exc:
+                # 예외 문구에 주소(=키)가 섞이지 않도록 종류 이름만 남긴다.
+                last_error = ApiError(f"요청 실패({label}): {type(exc).__name__}")
+                continue
+            if response.status_code in RETRY_STATUSES:
+                cls = RateLimitError if response.status_code == 429 else ApiError
+                last_error = cls(f"API 응답 {response.status_code}({label})", status_code=response.status_code)
+                continue
+            body = self._check(response, label)
+            if self.cache is not None and key is not None:
+                self.cache.set(key, body)
+            return body
+        assert last_error is not None
+        raise last_error
+
+    def _check(self, response: httpx.Response, label: str) -> Any:
+        status = response.status_code
+        try:
+            body = parse_body(response)
+        except ApiError:
+            if status in (401, 403):
+                raise ServiceKeyError(f"서비스 키가 거부됐습니다({label}, HTTP {status}).") from None
+            if status != 200:
+                raise ApiError(f"API 응답 {status}({label})", status_code=status) from None
+            raise
+        _gateway_error(body)
+        if status in (401, 403):
+            raise ServiceKeyError(f"서비스 키가 거부됐습니다({label}, HTTP {status}): {_message(body)}")
+        if status != 200:
+            raise ApiError(f"API 응답 {status}({label}): {_message(body)}", status_code=status)
+        return body
+
+
+def _message(body: Any) -> str:
+    if isinstance(body, dict):
+        for name in ("msg", "message", "resultMsg", "errMsg"):
+            if body.get(name):
+                return str(body[name])[:200]
+    return ""

@@ -1,0 +1,9 @@
+{
+  "page": 1, "perPage": 200, "totalCount": 2, "currentCount": 2, "matchCount": 2,
+  "data": [
+    {"HOUSE_MANAGE_NO": "2027000011", "MODEL_NO": "01", "HOUSE_TY": "059.9800A", "SUPLY_AR": "84.1200",
+     "SUPLY_HSHLDCO": 120, "SPSPLY_HSHLDCO": 60, "LTTOT_TOP_AMOUNT": "98,500"},
+    {"HOUSE_MANAGE_NO": "2027000011", "MODEL_NO": "02", "HOUSE_TY": "084.9904B", "SUPLY_AR": "112.3400",
+     "SUPLY_HSHLDCO": 80, "SPSPLY_HSHLDCO": 60, "LTTOT_TOP_AMOUNT": "0"}
+  ]
+}
