@@ -1,6 +1,7 @@
 # kr-housing-data
 
 [![CI](https://github.com/mhb-official/kr-housing-data/actions/workflows/ci.yml/badge.svg)](https://github.com/mhb-official/kr-housing-data/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/kr-housing-data.svg)](https://pypi.org/project/kr-housing-data/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 **한국 청약·공매 공공데이터를 파이썬에서 바로 쓰는 라이브러리**입니다. [English](README.en.md)
@@ -33,7 +34,7 @@
 ## 설치
 
 ```bash
-pip install kr-housing-data            # PyPI 공개 후
+pip install kr-housing-data
 pip install "kr-housing-data[pandas]"  # DataFrame 변환까지
 ```
 

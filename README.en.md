@@ -1,6 +1,7 @@
 # kr-housing-data
 
 [![CI](https://github.com/mhb-official/kr-housing-data/actions/workflows/ci.yml/badge.svg)](https://github.com/mhb-official/kr-housing-data/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/kr-housing-data.svg)](https://pypi.org/project/kr-housing-data/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 **A Python client for Korean public housing-subscription and public-auction data.** [한국어](README.md)
@@ -31,7 +32,7 @@ Every record keeps the original row in `raw`.
 ## Install
 
 ```bash
-pip install kr-housing-data            # once published on PyPI
+pip install kr-housing-data
 pip install "kr-housing-data[pandas]"  # with DataFrame export
 ```
 
