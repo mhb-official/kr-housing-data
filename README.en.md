@@ -1,5 +1,7 @@
 # kr-housing-data
 
+<!-- mcp-name: io.github.mhb-official/kr-housing-data -->
+
 [![CI](https://github.com/mhb-official/kr-housing-data/actions/workflows/ci.yml/badge.svg)](https://github.com/mhb-official/kr-housing-data/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/kr-housing-data.svg)](https://pypi.org/project/kr-housing-data/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -124,7 +126,8 @@ The service key is read only from `KR_HOUSING_SERVICE_KEY`; without it, tools re
 }
 ```
 
-With [uv](https://docs.astral.sh/uv/): `"command": "uvx", "args": ["--from", "kr-housing-data[mcp]", "krhousing-mcp"]`.
+With [uv](https://docs.astral.sh/uv/): `"command": "uvx", "args": ["--from", "kr-housing-data[mcp]", "kr-housing-data"]` (`kr-housing-data` is the same command as `krhousing-mcp`).
+Listed on the official [MCP Registry](https://registry.modelcontextprotocol.io) as `io.github.mhb-official/kr-housing-data`.
 
 **Claude Code**
 

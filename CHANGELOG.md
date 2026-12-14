@@ -5,6 +5,15 @@
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-15
+
+### 바뀜
+- 시·도 이름 `전남광주통합특별시`(LH가 광주·전남을 묶어 주는 이름)를 `"광주·전남"`으로 맞춥니다. 전에는 `"전남"`으로 바뀌어 `광주`로 찾을 때 빠졌습니다. `same_sido()`는 `"광주·전남"`을 광주·전남 모두와 같다고 봅니다.
+
+### 추가
+- 공식 MCP Registry 등록용 `server.json`과 README의 `mcp-name` 표시
+- `kr-housing-data` 명령(= `krhousing-mcp`). `uvx --from "kr-housing-data[mcp]" kr-housing-data`로 설치 없이 MCP 서버를 띄울 수 있습니다.
+
 ## [0.1.0] - 2026-12-15
 
 첫 공개 버전입니다.
@@ -29,5 +38,6 @@
 - 2026-12-14 실제 API로 서비스마다 한 번씩 불러 확인했습니다. 청약홈 월별 통계(`score_stats`, `age_stats`)만 아직 실제 응답으로 확인하지 못했습니다.
 - `apis.data.go.kr`의 키 오류는 JSON·HTTP 403으로 오며 `errMsg`에 영어 코드, `returnAuthMsg`에 한글 문구가 담깁니다. 둘 다 `ServiceKeyError`로 바꿉니다.
 
-[Unreleased]: https://github.com/mhb-official/kr-housing-data/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/mhb-official/kr-housing-data/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/mhb-official/kr-housing-data/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/mhb-official/kr-housing-data/releases/tag/v0.1.0

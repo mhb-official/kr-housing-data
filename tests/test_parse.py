@@ -37,3 +37,15 @@ def test_sido_names():
     assert normalize_sido("Seoul") == "서울"
     assert normalize_sido("전라북도") == "전북"
     assert normalize_sido("어딘가") == ""
+
+
+def test_merged_gwangju_jeonnam_region():
+    from kr_housing_data.regions import normalize_sido, same_sido
+
+    assert normalize_sido("전남광주통합특별시") == "광주·전남"
+    assert normalize_sido("전남광주통합특별시 북구 …") == "광주·전남"
+    assert normalize_sido("광주광역시") == "광주"
+    assert normalize_sido("전라남도 여수시") == "전남"
+    assert same_sido("광주", "전남광주통합특별시") and same_sido("전남", "광주·전남")
+    assert not same_sido("서울", "광주·전남")
+    assert not same_sido("광주", "전남")

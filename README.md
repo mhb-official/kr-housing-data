@@ -1,5 +1,7 @@
 # kr-housing-data
 
+<!-- mcp-name: io.github.mhb-official/kr-housing-data -->
+
 [![CI](https://github.com/mhb-official/kr-housing-data/actions/workflows/ci.yml/badge.svg)](https://github.com/mhb-official/kr-housing-data/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/kr-housing-data.svg)](https://pypi.org/project/kr-housing-data/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -203,7 +205,8 @@ krhousing-mcp   # stdio로 실행
 ```
 
 `krhousing-mcp`를 못 찾으면 `command`에 전체 경로(`which krhousing-mcp`)를 적어 주세요.
-[uv](https://docs.astral.sh/uv/)가 있으면 설치 없이 `"command": "uvx", "args": ["--from", "kr-housing-data[mcp]", "krhousing-mcp"]`로도 됩니다.
+[uv](https://docs.astral.sh/uv/)가 있으면 설치 없이 `"command": "uvx", "args": ["--from", "kr-housing-data[mcp]", "kr-housing-data"]`로도 됩니다(`kr-housing-data`는 `krhousing-mcp`와 같은 명령입니다).
+공식 [MCP Registry](https://registry.modelcontextprotocol.io)에는 `io.github.mhb-official/kr-housing-data`로 올라가 있습니다.
 
 **Claude Code**
 

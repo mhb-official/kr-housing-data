@@ -2,4 +2,6 @@ import kr_housing_data
 
 
 def test_version_is_exposed():
-    assert kr_housing_data.__version__ == "0.1.0"
+    from importlib.metadata import version
+
+    assert kr_housing_data.__version__ == version("kr-housing-data")

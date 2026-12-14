@@ -1,0 +1,39 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.mhb-official/kr-housing-data",
+  "title": "Korean housing data (Cheongyakhome, LH, Onbid)",
+  "description": "Korean housing open data: Cheongyakhome, LH notices, Onbid auctions. Read-only, needs data.go.kr key",
+  "repository": {
+    "url": "https://github.com/mhb-official/kr-housing-data",
+    "source": "github"
+  },
+  "version": "0.1.1",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "registryBaseUrl": "https://pypi.org",
+      "identifier": "kr-housing-data",
+      "version": "0.1.1",
+      "runtimeHint": "uvx",
+      "runtimeArguments": [
+        {
+          "type": "named",
+          "name": "--from",
+          "value": "kr-housing-data[mcp]==0.1.1"
+        }
+      ],
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "KR_HOUSING_SERVICE_KEY",
+          "description": "data.go.kr service key (Decoding key) approved for the Cheongyakhome, LH and Onbid APIs",
+          "isRequired": true,
+          "isSecret": true,
+          "format": "string"
+        }
+      ]
+    }
+  ]
+}

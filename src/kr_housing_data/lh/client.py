@@ -25,7 +25,7 @@ from .._http import HttpClient
 from .._key import resolve_service_key
 from ..cache import Cache
 from ..errors import ApiError
-from ..regions import normalize_sido
+from ..regions import MERGED_GWANGJU_JEONNAM, normalize_sido  # noqa: F401
 from .models import LhAttachment, LhNotice, LhNoticeDetail, NoticeType
 
 BASE_URL = "https://apis.data.go.kr/B552555"
@@ -70,13 +70,8 @@ def _merge(body: Any, operation: str) -> dict[str, Any]:
     return merged
 
 
-#: LH가 한 지역코드(12)로 묶은 광주·전남(``CNP_CD_NM`` 예: ``전남광주통합특별시``)의 표시 이름
-MERGED_GWANGJU_JEONNAM = "광주·전남"
-
-
 def _lh_region(name: str) -> str:
-    if "광주" in name and "전남" in name:
-        return MERGED_GWANGJU_JEONNAM
+    # LH는 광주·전남을 한 코드(12)로 묶고 이름을 ``전남광주통합특별시``로 준다(2026-12-15 실제 응답 확인).
     return normalize_sido(name) or name
 
 
