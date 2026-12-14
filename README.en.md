@@ -11,6 +11,7 @@ It wraps the Open APIs published on Korea's public data portal (data.go.kr) and 
   competition rates, special-supply applications, winning point scores, monthly winner statistics
 - **LH / 한국토지주택공사 (Korea Land & Housing Corp.)**: sale and rental notices, attachments, application windows
 - **Onbid / 온비드 (KAMCO)**: real-estate public-auction listings, item details, bid results
+- **MCP server** for AI tools such as Claude and Codex
 
 ## What it normalizes
 
@@ -94,6 +95,48 @@ krhousing cheongyak --region 서울 --month 2027-01
 krhousing competition 2027000011 --format csv
 krhousing lh --month 2027-01 --type rental --region 경기
 krhousing onbid --region 서울 --month 2027-01 --limit 20 --format json
+```
+
+## MCP server
+
+An [MCP](https://modelcontextprotocol.io) server lets AI tools such as Claude and Codex call the library directly.
+
+```bash
+pip install "kr-housing-data[mcp]"
+krhousing-mcp   # stdio
+```
+
+Tools (all read-only): `search_cheongyak`, `get_house_types`, `get_competition`, `get_special_supply`,
+`get_winners`, `get_winner_stats`, `search_lh_notices`, `search_onbid`, `get_onbid_item`, `get_onbid_results`.
+The service key is read only from `KR_HOUSING_SERVICE_KEY`; without it, tools return an error explaining how to get one.
+
+**Claude Desktop** (`claude_desktop_config.json`)
+
+```json
+{
+  "mcpServers": {
+    "kr-housing-data": {
+      "command": "krhousing-mcp",
+      "env": { "KR_HOUSING_SERVICE_KEY": "your-key" }
+    }
+  }
+}
+```
+
+With [uv](https://docs.astral.sh/uv/): `"command": "uvx", "args": ["--from", "kr-housing-data[mcp]", "krhousing-mcp"]`.
+
+**Claude Code**
+
+```bash
+claude mcp add kr-housing-data -e KR_HOUSING_SERVICE_KEY=your-key -- krhousing-mcp
+```
+
+**Codex** (`~/.codex/config.toml`)
+
+```toml
+[mcp_servers.kr-housing-data]
+command = "krhousing-mcp"
+env = { KR_HOUSING_SERVICE_KEY = "your-key" }
 ```
 
 ## Real-transaction prices

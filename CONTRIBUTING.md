@@ -8,7 +8,7 @@
 git clone https://github.com/mhb-official/kr-housing-data.git
 cd kr-housing-data
 python3 -m venv .venv
-.venv/bin/pip install -e ".[dev,pandas]"
+.venv/bin/pip install -e ".[dev,pandas,mcp]"
 .venv/bin/pytest
 ```
 

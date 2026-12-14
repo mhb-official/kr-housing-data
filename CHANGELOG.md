@@ -21,6 +21,7 @@
 - 온비드 `OnbidClient`: 부동산 공매 물건 `items`, 물건 상세 `detail`, 입찰 결과 `bid_results`
 - 공통: 날짜·금액(원)·면적(㎡)·시도 이름 정리, 자동 페이지 넘김, 재시도, `MemoryCache`·`FileCache`
 - `to_records`, `to_dataframe`(pandas)
+- MCP 서버 `krhousing-mcp`(`pip install "kr-housing-data[mcp]"`, 도구 10개, 모두 읽기 전용)
 - 명령줄 도구 `krhousing`(`cheongyak`, `types`, `competition`, `scores`, `lh`, `onbid`, `onbid-results`)
 
 ### 알려진 한계

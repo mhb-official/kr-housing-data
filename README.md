@@ -10,6 +10,7 @@
 - **청약홈(한국부동산원)**: 분양 공고, 주택형별 분양가, 경쟁률, 특별공급 신청 현황, 당첨 가점, 월별 당첨자 통계
 - **LH(한국토지주택공사)**: 분양·임대 공고 목록, 첨부 공고문, 청약 접수 기간
 - **온비드(한국자산관리공사)**: 부동산 공매 물건, 물건 상세, 입찰 결과(낙찰가·낙찰가율)
+- **MCP 서버**: Claude·Codex 같은 AI 도구에서 위 데이터를 바로 조회
 
 같은 API를 쓰는 개인 도구가 많지만, 다들 페이지 넘김·날짜 형식·오류 처리를 처음부터 다시 짭니다.
 이 라이브러리는 그 반복을 없애려고 만들었습니다.
@@ -162,6 +163,60 @@ krhousing onbid-results --month 2027-01 --region 서울 --format json
 ```
 
 모든 명령은 `--format table|json|csv`, `--service-key`, `--cache-dir`를 받습니다.
+
+## MCP 서버 (AI 도구에서 쓰기)
+
+Claude, Codex 같은 AI 도구가 이 라이브러리를 직접 부르도록 [MCP](https://modelcontextprotocol.io) 서버를 함께 드립니다.
+
+```bash
+pip install "kr-housing-data[mcp]"
+krhousing-mcp   # stdio로 실행
+```
+
+| 도구 | 하는 일 |
+|---|---|
+| `search_cheongyak` | 지역·월로 청약 공고 찾기 |
+| `get_house_types` | 주택형별 세대수·면적·분양가 |
+| `get_competition` | 주택형·순위·거주지역별 경쟁률 |
+| `get_special_supply` | 특별공급 유형별 신청 건수 |
+| `get_winners` | 주택형별 당첨 가점(최저·최고·평균) |
+| `get_winner_stats` | 월별·지역별 당첨 가점 통계 |
+| `search_lh_notices` | LH 분양·임대 공고 찾기 |
+| `search_onbid` | 온비드 공매 물건 찾기 |
+| `get_onbid_item` | 공매 물건 상세 |
+| `get_onbid_results` | 공매 입찰 결과 |
+
+모든 도구는 읽기 전용입니다. 서비스 키는 환경변수 `KR_HOUSING_SERVICE_KEY`로만 받고, 없으면 신청 방법을 알려 주는 오류를 냅니다.
+
+**Claude Desktop** — `claude_desktop_config.json`
+
+```json
+{
+  "mcpServers": {
+    "kr-housing-data": {
+      "command": "krhousing-mcp",
+      "env": { "KR_HOUSING_SERVICE_KEY": "발급받은 키" }
+    }
+  }
+}
+```
+
+`krhousing-mcp`를 못 찾으면 `command`에 전체 경로(`which krhousing-mcp`)를 적어 주세요.
+[uv](https://docs.astral.sh/uv/)가 있으면 설치 없이 `"command": "uvx", "args": ["--from", "kr-housing-data[mcp]", "krhousing-mcp"]`로도 됩니다.
+
+**Claude Code**
+
+```bash
+claude mcp add kr-housing-data -e KR_HOUSING_SERVICE_KEY=발급받은키 -- krhousing-mcp
+```
+
+**Codex** — `~/.codex/config.toml`
+
+```toml
+[mcp_servers.kr-housing-data]
+command = "krhousing-mcp"
+env = { KR_HOUSING_SERVICE_KEY = "발급받은 키" }
+```
 
 ## 국토부 실거래가와 함께 쓰기
 

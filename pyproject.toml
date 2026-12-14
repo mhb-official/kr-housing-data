@@ -33,10 +33,12 @@ dependencies = ["httpx>=0.25"]
 
 [project.optional-dependencies]
 pandas = ["pandas>=1.5"]
+mcp = ["mcp>=2.3,<3"]
 dev = ["pytest>=8", "pytest-cov>=5", "ruff>=0.6", "mypy>=1.10", "build>=1.2", "twine>=5"]
 
 [project.scripts]
 krhousing = "kr_housing_data.cli:main"
+krhousing-mcp = "kr_housing_data.mcp_server:main"
 
 [project.urls]
 Changelog = "https://github.com/mhb-official/kr-housing-data/blob/main/CHANGELOG.md"
