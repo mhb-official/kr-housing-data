@@ -25,10 +25,15 @@ def cache_key(url: str, params: dict[str, Any]) -> str:
 
 
 class MemoryCache:
-    """프로세스 안에서만 쓰는 캐시. ``ttl`` 초가 지나면 버린다(None이면 버리지 않는다)."""
+    """프로세스 안에서만 쓰는 캐시.
 
-    def __init__(self, ttl: float | None = 600) -> None:
+    ``ttl`` 초가 지나면 버리고(None이면 버리지 않는다), ``max_items``를 넘으면 가장 오래된 것부터 버린다.
+    MCP 서버처럼 오래 켜 두는 프로그램에서도 메모리가 끝없이 늘지 않게 한다.
+    """
+
+    def __init__(self, ttl: float | None = 600, max_items: int = 256) -> None:
         self.ttl = ttl
+        self.max_items = max_items
         self._items: dict[str, tuple[float, Any]] = {}
 
     def get(self, key: str) -> Any | None:
@@ -42,7 +47,10 @@ class MemoryCache:
         return value
 
     def set(self, key: str, value: Any) -> None:
+        self._items.pop(key, None)
         self._items[key] = (time.time(), value)
+        while len(self._items) > self.max_items:
+            del self._items[next(iter(self._items))]
 
     def clear(self) -> None:
         self._items.clear()

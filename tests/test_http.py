@@ -117,3 +117,36 @@ def test_real_network_is_blocked_in_tests():
     http = HttpClient("k", max_retries=0, sleep=lambda _s: None)
     with pytest.raises(AssertionError, match="실제 네트워크"):
         http.get("https://api.odcloud.kr/api/x", {})
+
+
+def test_service_key_is_redacted_from_httpx_logs(make_http, caplog):
+    import logging
+
+    http, _ = make_http(lambda _r: httpx.Response(200, json={"ok": True}))
+    with caplog.at_level(logging.INFO, logger="httpx"):
+        http.get("https://example.test/a", {"page": 1})
+        http.get("https://example.test/b", {"page": 1}, key_param="ServiceKey")
+    text = "\n".join(r.getMessage() for r in caplog.records)
+    assert "HTTP Request" in text
+    assert "test-key-not-real" not in text
+    assert "serviceKey=***" in text and "ServiceKey=***" in text
+
+
+def test_redact():
+    from kr_housing_data._http import redact
+
+    assert redact("GET https://x/y?serviceKey=abc%2B1&page=2") == "GET https://x/y?serviceKey=***&page=2"
+
+
+def test_xml_with_doctype_is_rejected(make_http):
+    bomb = '<?xml version="1.0"?><!DOCTYPE r [<!ENTITY a "aaaa">]><r>&a;</r>'
+    http, _ = make_http(lambda _r: httpx.Response(200, text=bomb))
+    with pytest.raises(ApiError, match="DOCTYPE"):
+        http.get("https://example.test/a", {})
+
+
+def test_memory_cache_is_bounded():
+    cache = MemoryCache(ttl=None, max_items=3)
+    for i in range(5):
+        cache.set(str(i), i)
+    assert [cache.get(str(i)) for i in range(5)] == [None, None, 2, 3, 4]

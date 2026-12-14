@@ -52,7 +52,7 @@ path = "src/kr_housing_data/__init__.py"
 packages = ["src/kr_housing_data"]
 
 [tool.hatch.build.targets.sdist]
-include = ["src", "tests", "examples", "scripts", "README.md", "README.en.md", "CHANGELOG.md", "LICENSE"]
+include = ["src", "tests", "examples", "scripts", "README.md", "README.en.md", "CHANGELOG.md", "LICENSE", "SECURITY.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

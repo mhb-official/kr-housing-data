@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Iterable
 from datetime import date
 from typing import Any
@@ -226,7 +227,11 @@ def build_server(
 
 def main() -> None:
     """``krhousing-mcp``: stdio로 MCP 서버를 띄운다."""
-    build_server().run("stdio")
+    server = build_server()
+    # MCP SDK가 로그를 INFO로 켠다. httpx의 요청 한 줄 로그는 필요 없고(키는 _http에서 가린다), 소음만 늘린다.
+    for name in ("httpx", "httpcore"):
+        logging.getLogger(name).setLevel(logging.WARNING)
+    server.run("stdio")
 
 
 if __name__ == "__main__":  # pragma: no cover

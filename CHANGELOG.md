@@ -19,7 +19,8 @@
   - 월별 가점제 당첨자 가점 통계 `score_stats`, 연령대별 신청자·당첨자 통계 `age_stats`
 - LH `LhClient`: 분양·임대 공고 목록 `notices`, 첨부 공고문·접수 기간 `detail`
 - 온비드 `OnbidClient`: 부동산 공매 물건 `items`, 물건 상세 `detail`, 입찰 결과 `bid_results`
-- 공통: 날짜·금액(원)·면적(㎡)·시도 이름 정리, 자동 페이지 넘김, 재시도, `MemoryCache`·`FileCache`
+- 공통: 날짜·금액(원)·면적(㎡)·시도 이름 정리, 자동 페이지 넘김, 재시도, `MemoryCache`(크기 제한)·`FileCache`
+- 보안: httpx 로그에 찍히는 요청 주소의 서비스 키를 가림, DOCTYPE·ENTITY가 든 XML 응답 거부, 워크플로 액션을 커밋 SHA로 고정
 - `to_records`, `to_dataframe`(pandas)
 - MCP 서버 `krhousing-mcp`(`pip install "kr-housing-data[mcp]"`, 도구 10개, 모두 읽기 전용)
 - 명령줄 도구 `krhousing`(`cheongyak`, `types`, `competition`, `scores`, `lh`, `onbid`, `onbid-results`)

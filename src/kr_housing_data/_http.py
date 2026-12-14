@@ -11,6 +11,8 @@
 
 from __future__ import annotations
 
+import logging
+import re
 import time
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
@@ -23,6 +25,34 @@ from .cache import Cache, cache_key
 from .errors import ApiError, RateLimitError, ServiceKeyError
 
 RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
+_KEY_IN_TEXT = re.compile(r"(?i)(servicekey=)[^&\s\"'>]+")
+
+
+def redact(text: str) -> str:
+    """문장 안의 ``serviceKey=…`` 값을 가린다."""
+    return _KEY_IN_TEXT.sub(r"\1***", text)
+
+
+class _RedactKeyFilter(logging.Filter):
+    """httpx·httpcore 로그에 찍히는 요청 주소에서 서비스 키를 가린다.
+
+    httpx는 INFO 수준에서 ``HTTP Request: GET https://…?serviceKey=…``를 남긴다. MCP SDK처럼 로그를
+    INFO로 켜는 프로그램 안에서 쓰면 키가 로그 파일에 그대로 쌓이므로, 기록을 만들 때 가린다.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        message = record.getMessage()
+        cleaned = redact(message)
+        if cleaned != message:
+            record.msg, record.args = cleaned, None
+        return True
+
+
+_REDACT_FILTER = _RedactKeyFilter()
+for _name in ("httpx", "httpcore"):
+    _logger = logging.getLogger(_name)
+    if not any(isinstance(f, _RedactKeyFilter) for f in _logger.filters):
+        _logger.addFilter(_REDACT_FILTER)
 _KEY_ERRORS = {
     "SERVICE_KEY_IS_NOT_REGISTERED_ERROR",
     "SERVICE_ACCESS_DENIED_ERROR",
@@ -63,6 +93,9 @@ def parse_body(response: httpx.Response) -> Any:
         except ValueError:
             raise ApiError("API 응답(JSON)을 해석하지 못했습니다.", status_code=response.status_code) from None
     if text[0] == "<":
+        # 공공 API 응답에는 DOCTYPE이 없다. 개체 확장 공격(XML 폭탄·외부 개체)을 파서 버전과 상관없이 막는다.
+        if "<!DOCTYPE" in text[:2048].upper() or "<!ENTITY" in text.upper():
+            raise ApiError("API 응답(XML)에 허용하지 않는 DOCTYPE/ENTITY가 있습니다.", status_code=response.status_code)
         try:
             root = ET.fromstring(text)
         except ET.ParseError:

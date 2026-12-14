@@ -128,7 +128,10 @@ COLUMNS: dict[str, list[tuple[str, str]]] = {
 
 def build_parser() -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("--service-key", help="공공데이터포털 서비스 키(없으면 KR_HOUSING_SERVICE_KEY)")
+    common.add_argument(
+        "--service-key",
+        help="공공데이터포털 서비스 키. 셸 기록과 프로세스 목록에 남으니 환경변수 KR_HOUSING_SERVICE_KEY를 권장",
+    )
     common.add_argument("--format", choices=("table", "json", "csv"), default="table", help="출력 형식")
     common.add_argument("--cache-dir", help="응답을 저장해 둘 디렉터리(1시간 동안 다시 쓴다)")
 
