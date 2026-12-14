@@ -71,18 +71,31 @@ def parse_body(response: httpx.Response) -> Any:
     raise ApiError("API 응답 형식을 알 수 없습니다.", status_code=response.status_code)
 
 
+#: 게이트웨이 사유 코드(``returnReasonCode``) → 종류
+_KEY_REASONS = {"20", "21", "30", "31", "32", "33"}
+_LIMIT_REASONS = {"22", "23"}
+
+
 def _gateway_error(body: Any) -> None:
-    """``OpenAPI_ServiceResponse``(게이트웨이 오류)를 예외로."""
+    """``OpenAPI_ServiceResponse``(게이트웨이 오류)를 예외로.
+
+    실제 응답(2026-12 확인)은 JSON이고 HTTP 403이며, ``errMsg``에 영어 코드
+    (``SERVICE_KEY_IS_NOT_REGISTERED_ERROR``), ``returnAuthMsg``에 한글 문구(``등록되지 않은 서비스키``),
+    ``returnReasonCode``에 숫자 코드(``30``)가 온다. 서비스에 따라 XML로 오기도 해서 세 칸을 모두 본다.
+    """
     if not isinstance(body, dict) or "OpenAPI_ServiceResponse" not in body:
         return
     header = (body["OpenAPI_ServiceResponse"] or {}).get("cmmMsgHeader") or {}
-    code = str(header.get("returnAuthMsg") or header.get("errMsg") or "UNKNOWN")
-    reason = str(header.get("returnReasonCode") or "")
-    if code in _KEY_ERRORS:
-        raise ServiceKeyError(f"공공데이터포털이 서비스 키를 거부했습니다({code}). 활용신청 승인 여부를 확인하세요.")
-    if code in _LIMIT_ERRORS:
-        raise RateLimitError(f"호출 한도를 넘었습니다({code}).", code=reason or code)
-    raise ApiError(f"공공데이터포털 오류({code}).", code=reason or code)
+    texts = {str(header.get(name) or "").strip() for name in ("errMsg", "returnAuthMsg")} - {""}
+    reason = str(header.get("returnReasonCode") or "").strip()
+    label = " / ".join(sorted(texts)) or "UNKNOWN"
+    if texts & _KEY_ERRORS or reason in _KEY_REASONS:
+        raise ServiceKeyError(
+            f"공공데이터포털이 서비스 키를 거부했습니다({label}). 키와 서비스별 활용신청 승인 여부를 확인하세요."
+        )
+    if texts & _LIMIT_ERRORS or reason in _LIMIT_REASONS:
+        raise RateLimitError(f"호출 한도를 넘었습니다({label}).", code=reason or None)
+    raise ApiError(f"공공데이터포털 오류({label}).", code=reason or None)
 
 
 class HttpClient:

@@ -15,8 +15,8 @@ python3 -m venv .venv
 PR을 보내기 전에 아래가 모두 통과해야 합니다. CI도 같은 것을 돌립니다.
 
 ```bash
-.venv/bin/ruff check src tests examples
-.venv/bin/ruff format --check src tests examples
+.venv/bin/ruff check src tests examples scripts
+.venv/bin/ruff format --check src tests examples scripts
 .venv/bin/mypy
 .venv/bin/pytest
 ```
@@ -29,6 +29,17 @@ PR을 보내기 전에 아래가 모두 통과해야 합니다. CI도 같은 것
 - **서비스 키를 커밋하지 마세요.** 키는 환경변수 `KR_HOUSING_SERVICE_KEY`로만 씁니다.
 - **예외 문구에 요청 주소를 넣지 마세요.** 주소에 서비스 키가 실립니다.
 - API의 까다로운 점(날짜 형식, 조용히 무시되는 조건 등)을 찾으면 그 모듈의 설명 문자열에 적어 주세요.
+
+## 실제 API로 점검하기
+
+관리자는 자기 키로 가끔 `scripts/live_check.py`를 돌려, 서비스마다 한 번씩 실제로 불러 봅니다.
+키는 화면과 셸 기록에 남지 않게 입력받습니다(zsh 기준).
+
+```bash
+read -rs "KR_HOUSING_SERVICE_KEY?서비스 키: " && export KR_HOUSING_SERVICE_KEY && .venv/bin/python scripts/live_check.py; unset KR_HOUSING_SERVICE_KEY
+```
+
+출력에는 건수, 정리된 값 몇 개, 응답에 없던 칸 이름만 나옵니다. CI에서는 돌리지 않습니다.
 
 ## API가 바뀌었을 때
 

@@ -43,6 +43,29 @@ def test_transport_error_message_hides_key(make_http):
     assert "ConnectError" in str(info.value)
 
 
+def test_gateway_json_key_error_as_seen_live(make_http):
+    # 2026-12-14 apis.data.go.kr(LH·온비드)에 잘못된 키로 요청했을 때 실제로 온 응답 그대로.
+    body = {
+        "OpenAPI_ServiceResponse": {
+            "cmmMsgHeader": {
+                "errMsg": "SERVICE_KEY_IS_NOT_REGISTERED_ERROR",
+                "returnAuthMsg": "등록되지 않은 서비스키",
+                "returnReasonCode": "30",
+            }
+        }
+    }
+    http, _ = make_http(lambda _r: httpx.Response(403, json=body))
+    with pytest.raises(ServiceKeyError, match="등록되지 않은 서비스키"):
+        http.get("https://example.test/a", {})
+
+
+def test_gateway_limit_error(make_http):
+    body = {"OpenAPI_ServiceResponse": {"cmmMsgHeader": {"errMsg": "SERVICE ERROR", "returnReasonCode": "22"}}}
+    http, _ = make_http(lambda _r: httpx.Response(200, json=body))
+    with pytest.raises(RateLimitError):
+        http.get("https://example.test/a", {})
+
+
 def test_gateway_xml_key_error(make_http):
     http, _ = make_http(lambda _r: httpx.Response(200, text=GATEWAY_KEY_ERROR))
     with pytest.raises(ServiceKeyError):
