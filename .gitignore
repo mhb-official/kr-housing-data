@@ -11,3 +11,6 @@ build/
 .coverage
 coverage.xml
 .ipynb_checkpoints/
+
+# 공개하지 않는 초안(소개 글 등)
+drafts/

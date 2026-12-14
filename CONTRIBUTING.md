@@ -49,6 +49,10 @@ read -rs "KR_HOUSING_SERVICE_KEY?서비스 키: " && export KR_HOUSING_SERVICE_K
 - 오류 문구(키가 들어 있지 않은지 확인)
 - 가능하면 응답 일부(개인정보·키 제외)
 
+## 배포
+
+관리자만 합니다. [docs/RELEASING.md](docs/RELEASING.md)를 보세요.
+
 ## 문서 문체
 
 한국어 문서는 짧은 문장과 쉬운 낱말로 씁니다. 영어 README도 같은 내용을 담도록 함께 고쳐 주세요.

@@ -1,0 +1,55 @@
+name: Release
+
+# v로 시작하는 태그(예: v0.1.0)를 올리면 PyPI에 배포한다.
+# PyPI Trusted Publishing(OIDC)을 쓰므로 저장소에 API 토큰을 두지 않는다.
+# PyPI 쪽 등록 값: 저장소 mhb-official/kr-housing-data, 워크플로 release.yml, 환경 pypi
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Check tag matches package version
+        run: |
+          version=$(grep -E '^__version__ = ' src/kr_housing_data/__init__.py | cut -d'"' -f2)
+          if [ "v${version}" != "${GITHUB_REF_NAME}" ]; then
+            echo "태그 ${GITHUB_REF_NAME}와 패키지 버전 v${version}이 다릅니다." >&2
+            exit 1
+          fi
+      - name: Test
+        run: |
+          python -m pip install -e ".[dev,pandas,mcp]"
+          pytest
+      - name: Build
+        run: |
+          python -m build
+          twine check dist/*
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/kr-housing-data
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@v1.14.3
