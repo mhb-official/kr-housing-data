@@ -70,6 +70,16 @@ def _merge(body: Any, operation: str) -> dict[str, Any]:
     return merged
 
 
+#: LH가 한 지역코드(12)로 묶은 광주·전남(``CNP_CD_NM`` 예: ``전남광주통합특별시``)의 표시 이름
+MERGED_GWANGJU_JEONNAM = "광주·전남"
+
+
+def _lh_region(name: str) -> str:
+    if "광주" in name and "전남" in name:
+        return MERGED_GWANGJU_JEONNAM
+    return normalize_sido(name) or name
+
+
 def notice_from_row(row: dict[str, Any]) -> LhNotice:
     try:
         kind: NoticeType | None = NoticeType(p.text(row.get("UPP_AIS_TP_CD")))
@@ -83,7 +93,7 @@ def notice_from_row(row: dict[str, Any]) -> LhNotice:
         type_name=p.text(row.get("UPP_AIS_TP_NM")),
         detail_type_code=p.text(row.get("AIS_TP_CD")),
         detail_type_name=p.text(row.get("AIS_TP_CD_NM")),
-        region=normalize_sido(region) or region,
+        region=_lh_region(region),
         status=p.text(row.get("PAN_SS")),
         posted_on=p.to_date(row.get("PAN_NT_ST_DT")),
         closes_on=p.to_date(row.get("CLSG_DT")),

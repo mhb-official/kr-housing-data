@@ -24,9 +24,9 @@
 - MCP 서버 `krhousing-mcp`(`pip install "kr-housing-data[mcp]"`, 도구 10개, 모두 읽기 전용)
 - 명령줄 도구 `krhousing`(`cheongyak`, `types`, `competition`, `scores`, `lh`, `onbid`, `onbid-results`)
 
-### 알려진 한계
-- 온비드와 청약홈 당첨 가점·월별 통계는 공공데이터포털 명세를 보고 만들었고, 실제 응답으로 계속 확인하고 있습니다.
-- 온비드 소재지 조건(`lctnSdnm`)에는 시·도 정식 이름(예: `서울특별시`)을 보냅니다.
+### 확인
+- 2026-12-14 실제 API로 서비스마다 한 번씩 불러 확인했습니다. 청약홈 월별 통계(`score_stats`, `age_stats`)만 아직 실제 응답으로 확인하지 못했습니다.
+- `apis.data.go.kr`의 키 오류는 JSON·HTTP 403으로 오며 `errMsg`에 영어 코드, `returnAuthMsg`에 한글 문구가 담깁니다. 둘 다 `ServiceKeyError`로 바꿉니다.
 
 [Unreleased]: https://github.com/mhb-official/kr-housing-data/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/mhb-official/kr-housing-data/releases/tag/v0.1.0

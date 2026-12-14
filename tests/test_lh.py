@@ -63,3 +63,10 @@ def test_detail_attachments_and_reception(make_http):
 def test_unknown_region():
     with pytest.raises(ValueError):
         LhClient(service_key="x").notices(date(2027, 1, 1), region="화성")
+
+
+def test_merged_gwangju_jeonnam_region():
+    from kr_housing_data.lh.client import notice_from_row
+
+    assert notice_from_row({"PAN_ID": "1", "CNP_CD_NM": "전남광주통합특별시"}).region == "광주·전남"
+    assert notice_from_row({"PAN_ID": "2", "CNP_CD_NM": "전라남도"}).region == "전남"

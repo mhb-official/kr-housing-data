@@ -49,7 +49,7 @@ class LhNotice:
     type_name: str  #: 공고유형명
     detail_type_code: str  #: 세부유형 코드(``AIS_TP_CD``)
     detail_type_name: str  #: 세부유형명(국민임대, 행복주택 …)
-    region: str  #: 지역명(시·도 짧은 이름으로 맞출 수 있으면 맞춘다)
+    region: str  #: 지역명(시·도 짧은 이름으로 맞춘다. LH가 묶어 둔 광주·전남은 ``"광주·전남"``)
     status: str  #: 공고중·접수중·접수마감·정정공고중 …
     posted_on: date | None  #: 공고 게시일
     closes_on: date | None  #: 공고 마감일
