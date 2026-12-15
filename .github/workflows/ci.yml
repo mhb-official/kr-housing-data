@@ -55,3 +55,19 @@ jobs:
         with:
           name: dist
           path: dist/
+
+  docker:
+    # Dockerfile이 빌드되고, 키 없이 띄운 MCP 서버가 initialize에 답하는지 본다(실제 API는 부르지 않는다).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build image
+        run: docker build -t kr-housing-data .
+      - name: MCP initialize handshake
+        run: |
+          request='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"0"}}}'
+          reply=$( (echo "$request"; sleep 5) | timeout 20 docker run -i --rm kr-housing-data || true)
+          echo "$reply" | head -c 300
+          echo "$reply" | grep -q '"serverInfo"'

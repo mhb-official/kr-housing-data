@@ -1,7 +1,7 @@
 name: Release
 
-# v로 시작하는 태그(예: v0.1.0)를 올리면 PyPI에 배포한다.
-# PyPI Trusted Publishing(OIDC)을 쓰므로 저장소에 API 토큰을 두지 않는다.
+# v로 시작하는 태그(예: v0.1.0)를 올리면 PyPI에 배포하고, 이어서 공식 MCP Registry를 갱신한다.
+# PyPI Trusted Publishing(OIDC)과 MCP Registry GitHub OIDC 로그인을 쓰므로 저장소에 토큰을 두지 않는다.
 # PyPI 쪽 등록 값: 저장소 mhb-official/kr-housing-data, 워크플로 release.yml, 환경 pypi
 
 on:
@@ -28,6 +28,7 @@ jobs:
             echo "태그 ${GITHUB_REF_NAME}와 패키지 버전 v${version}이 다릅니다." >&2
             exit 1
           fi
+          python scripts/bump_version.py --check "${version}"
       - name: Test
         run: |
           python -m pip install -e ".[dev,pandas,mcp]"
@@ -55,3 +56,37 @@ jobs:
           name: dist
           path: dist/
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+
+  registry:
+    # PyPI에 올라간 뒤 server.json을 공식 MCP Registry에 올린다.
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      MCP_PUBLISHER_VERSION: "1.8.32"
+      MCP_PUBLISHER_SHA256: "e02bd8ef5ddefb2b22e99ac8722a04e023a1f99ee4dbbfd9aa8486f48936fe60"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install mcp-publisher (pinned, checksum verified)
+        run: |
+          curl -fsSL -o mcp-publisher.tar.gz \
+            "https://github.com/modelcontextprotocol/registry/releases/download/v${MCP_PUBLISHER_VERSION}/mcp-publisher_linux_amd64.tar.gz"
+          echo "${MCP_PUBLISHER_SHA256}  mcp-publisher.tar.gz" | sha256sum -c -
+          tar xzf mcp-publisher.tar.gz mcp-publisher
+      - name: Wait until PyPI serves this version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          for _ in $(seq 1 30); do
+            if curl -fsS "https://pypi.org/pypi/kr-housing-data/${version}/json" >/dev/null; then exit 0; fi
+            sleep 10
+          done
+          echo "PyPI에 ${version}이 아직 보이지 않습니다." >&2
+          exit 1
+      - name: Publish to MCP Registry
+        run: |
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish
