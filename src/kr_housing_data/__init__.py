@@ -13,6 +13,7 @@ from .errors import ApiError, KrHousingError, RateLimitError, ServiceKeyError  #
 from .export import to_dataframe, to_records  # noqa: E402
 from .lh import LhClient  # noqa: E402
 from .onbid import OnbidClient  # noqa: E402
+from .seen import SeenStore, item_key  # noqa: E402
 
 __all__ = [
     "ApiError",
@@ -23,8 +24,10 @@ __all__ = [
     "MemoryCache",
     "OnbidClient",
     "RateLimitError",
+    "SeenStore",
     "ServiceKeyError",
     "__version__",
+    "item_key",
     "to_dataframe",
     "to_records",
 ]

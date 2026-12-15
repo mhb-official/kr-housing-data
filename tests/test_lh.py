@@ -70,3 +70,10 @@ def test_merged_gwangju_jeonnam_region():
 
     assert notice_from_row({"PAN_ID": "1", "CNP_CD_NM": "전남광주통합특별시"}).region == "광주·전남"
     assert notice_from_row({"PAN_ID": "2", "CNP_CD_NM": "전라남도"}).region == "전남"
+
+
+@pytest.mark.parametrize("region", ["광주", "전남", "광주·전남", "전남광주통합특별시"])
+def test_gwangju_jeonnam_region_code(make_http, region):
+    http, server = make_http(routes)
+    LhClient(http=http).notices(date(2027, 1, 1), date(2027, 1, 31), region=region)
+    assert server.params()["CNP_CD"] == "12"

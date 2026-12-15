@@ -167,6 +167,26 @@ krhousing onbid-results --month 2027-01 --region 서울 --format json
 
 모든 명령은 `--format table|json|csv`, `--service-key`, `--cache-dir`를 받습니다.
 
+### 새로 올라온 것만 보기
+
+알림 봇이나 정기 실행(cron)에서는 지난번 이후 새로 나온 공고만 필요할 때가 많습니다.
+목록 명령(`cheongyak`, `lh`, `onbid`, `onbid-results`)에 `--only-new 파일`을 주면, 그 파일에 기록해 둔 것을 빼고 보여 주고 이번에 본 것을 기록합니다.
+
+```bash
+krhousing lh --month 2027-01 --type 임대 --only-new ~/.krhousing/seen.json
+```
+
+파이썬에서는 `SeenStore`를 씁니다. 같은 공고는 다시 불러도 같은 키(`item_key()`)로 알아봅니다.
+
+```python
+from kr_housing_data import ApplyhomeClient, SeenStore
+
+seen = SeenStore("~/.krhousing/seen.json")
+with ApplyhomeClient() as client:
+    for notice in seen.filter_new(client.notices(month="2027-01", region="서울")):
+        print(notice.name)   # 처음 보는 공고만
+```
+
 ## MCP 서버 (AI 도구에서 쓰기)
 
 Claude, Codex 같은 AI 도구가 이 라이브러리를 직접 부르도록 [MCP](https://modelcontextprotocol.io) 서버를 함께 드립니다.
@@ -207,6 +227,13 @@ krhousing-mcp   # stdio로 실행
 `krhousing-mcp`를 못 찾으면 `command`에 전체 경로(`which krhousing-mcp`)를 적어 주세요.
 [uv](https://docs.astral.sh/uv/)가 있으면 설치 없이 `"command": "uvx", "args": ["--from", "kr-housing-data[mcp]", "kr-housing-data"]`로도 됩니다(`kr-housing-data`는 `krhousing-mcp`와 같은 명령입니다).
 공식 [MCP Registry](https://registry.modelcontextprotocol.io)에는 `io.github.mhb-official/kr-housing-data`로 올라가 있습니다.
+
+**Docker** — 저장소의 `Dockerfile`로 이미지를 만들어 띄울 수도 있습니다.
+
+```bash
+docker build -t kr-housing-data .
+docker run -i --rm -e KR_HOUSING_SERVICE_KEY=발급받은키 kr-housing-data
+```
 
 **Glama에서 미리 보기** — [Glama](https://glama.ai/mcp/servers/mhb-official/kr-housing-data)에서 도구 목록과 품질 점수를 보고, [MCP Inspector](https://glama.ai/mcp/inspector)로 설치 없이 써 볼 수 있습니다.
 

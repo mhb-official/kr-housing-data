@@ -26,6 +26,7 @@ from .cache import FileCache
 from .errors import KrHousingError
 from .lh import LhClient, NoticeType
 from .onbid import OnbidClient
+from .seen import SeenStore
 
 
 def _date(value: str) -> date:
@@ -193,6 +194,13 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--end", type=_date)
     r.add_argument("--region")
     r.add_argument("--limit", type=int, default=100)
+
+    for listing in (c, lh, o, r):
+        listing.add_argument(
+            "--only-new",
+            metavar="FILE",
+            help="이 파일에 기록해 둔 것 말고 새로 올라온 항목만 보여 주고, 본 것으로 기록한다(알림·정기 실행용)",
+        )
     return parser
 
 
@@ -241,6 +249,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         results = run(args)
+        if getattr(args, "only_new", None):
+            results = SeenStore(args.only_new).filter_new(results)
     except (KrHousingError, ValueError) as exc:
         print(f"오류: {exc}", file=sys.stderr)
         return 1

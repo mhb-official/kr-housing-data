@@ -27,7 +27,7 @@ GitHub Actions가 PyPI에 직접 신원을 증명하므로, API 토큰을 만들
 
 ## 배포할 때마다
 
-1. `src/kr_housing_data/__init__.py`의 `__version__`과 `CHANGELOG.md`를 고치고 main에 올립니다. CI가 통과해야 합니다.
+1. `python scripts/bump_version.py X.Y.Z`로 `__init__.py`와 `server.json`의 버전을 함께 바꾸고, `CHANGELOG.md`를 고쳐 main에 올립니다. CI가 통과해야 합니다.
 2. 태그를 올립니다(버전과 같아야 합니다. 다르면 워크플로가 멈춥니다).
 
    ```bash
@@ -36,6 +36,7 @@ GitHub Actions가 PyPI에 직접 신원을 증명하므로, API 토큰을 만들
    ```
 
 3. GitHub Actions의 Release 실행을 봅니다. 환경 보호를 켰다면 "Review deployments"에서 승인합니다.
+   워크플로는 PyPI 배포 뒤 `registry` 작업에서 공식 MCP Registry도 갱신합니다(GitHub OIDC 로그인이라 따로 할 일은 없습니다).
 4. https://pypi.org/p/kr-housing-data 에서 새 버전을 확인하고, 새 가상환경에서 설치해 봅니다.
 
    ```bash

@@ -100,6 +100,18 @@ krhousing lh --month 2027-01 --type rental --region 경기
 krhousing onbid --region 서울 --month 2027-01 --limit 20 --format json
 ```
 
+**Only new items.** For alert bots or cron jobs, list commands (`cheongyak`, `lh`, `onbid`, `onbid-results`) accept
+`--only-new FILE`: items already recorded in FILE are skipped and the rest are recorded. In Python use `SeenStore`:
+
+```python
+from kr_housing_data import ApplyhomeClient, SeenStore
+
+seen = SeenStore("~/.krhousing/seen.json")
+with ApplyhomeClient() as client:
+    for notice in seen.filter_new(client.notices(month="2027-01", region="서울")):
+        print(notice.name)   # only notices not seen before
+```
+
 ## MCP server
 
 An [MCP](https://modelcontextprotocol.io) server lets AI tools such as Claude and Codex call the library directly.
@@ -128,6 +140,7 @@ The service key is read only from `KR_HOUSING_SERVICE_KEY`; without it, tools re
 
 With [uv](https://docs.astral.sh/uv/): `"command": "uvx", "args": ["--from", "kr-housing-data[mcp]", "kr-housing-data"]` (`kr-housing-data` is the same command as `krhousing-mcp`).
 Listed on the official [MCP Registry](https://registry.modelcontextprotocol.io) as `io.github.mhb-official/kr-housing-data`.
+Docker: `docker build -t kr-housing-data .` then `docker run -i --rm -e KR_HOUSING_SERVICE_KEY=... kr-housing-data`.
 Try it on [Glama](https://glama.ai/mcp/servers/mhb-official/kr-housing-data): browse the tools and quality score, and test the server online with the [MCP Inspector](https://glama.ai/mcp/inspector).
 
 **Claude Code**

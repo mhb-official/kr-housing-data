@@ -26,7 +26,7 @@ from .._http import HttpClient
 from .._key import resolve_service_key
 from ..cache import Cache
 from ..errors import ApiError
-from ..regions import normalize_sido
+from ..regions import normalize_sido, same_sido
 from .models import (
     AgeGroupStat,
     CheongyakNotice,
@@ -293,7 +293,7 @@ def _filter_region(stats: list[Any], region: str | None) -> list[Any]:
     sido = normalize_sido(region)
     if not sido:
         raise ValueError(f"알 수 없는 시·도: {region!r}")
-    return [s for s in stats if s.region == sido]
+    return [s for s in stats if same_sido(s.region, sido)]
 
 
 class ApplyhomeClient:
@@ -397,7 +397,7 @@ class ApplyhomeClient:
             counts[kind] = len(rows)
             for row in rows:
                 notice = notice_from_row(row, kind)
-                if sido and notice.region != sido:
+                if sido and not same_sido(notice.region, sido):
                     continue
                 if by == "announced":
                     if not (notice.announced_on and start <= notice.announced_on <= end):

@@ -25,7 +25,7 @@ from .._http import HttpClient
 from .._key import resolve_service_key
 from ..cache import Cache
 from ..errors import ApiError
-from ..regions import MERGED_GWANGJU_JEONNAM, normalize_sido  # noqa: F401
+from ..regions import MERGED_GWANGJU_JEONNAM, normalize_sido
 from .models import LhAttachment, LhNotice, LhNoticeDetail, NoticeType
 
 BASE_URL = "https://apis.data.go.kr/B552555"
@@ -38,6 +38,7 @@ REGION_CODES = {
     "서울": "11",
     "광주": "12",
     "전남": "12",
+    MERGED_GWANGJU_JEONNAM: "12",  # 전남광주통합특별시
     "부산": "26",
     "대구": "27",
     "인천": "28",
