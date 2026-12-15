@@ -24,9 +24,10 @@ It wraps the Open APIs published on Korea's public data portal (data.go.kr) and 
 | Applyhome prices in units of 10,000 KRW as strings (`"98,500"`) | KRW `int` (`985_000_000`) |
 | Area hidden in the unit type (`"084.9904A"`) | `exclusive_area_m2=84.9904` |
 | Province names as `서울` / `서울특별시` / full addresses | short name (`서울`) |
+| Gwangju and Jeonnam merged as `전남광주통합특별시` (LH, Onbid; Onbid rejects the old names) | `"광주·전남"`; filters by 광주 or 전남 send the merged name |
 | Different paging per service | iterates to the end automatically |
 | Transient failures (429, 5xx, dropped connections) | retries with exponential backoff |
-| Key errors returned as HTTP 200 + XML | `ServiceKeyError` |
+| Key errors in different shapes per gateway (401 JSON on odcloud, 403 JSON on apis.data.go.kr) | `ServiceKeyError` |
 | Service key embedded in request URLs | never included in exception messages |
 
 Every record keeps the original row in `raw`.

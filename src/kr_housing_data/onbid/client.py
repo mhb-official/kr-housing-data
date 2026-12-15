@@ -20,7 +20,7 @@ from .._http import HttpClient
 from .._key import resolve_service_key
 from ..cache import Cache
 from ..errors import ApiError, RateLimitError, ServiceKeyError
-from ..regions import SIDO_ALIASES, normalize_sido
+from ..regions import MERGED_GWANGJU_JEONNAM, SIDO_ALIASES, normalize_sido
 from .models import REAL_ESTATE_TYPES, OnbidBidResult, OnbidItem, OnbidItemDetail, PropertyType
 
 BASE_URL = "https://apis.data.go.kr/B010003"
@@ -40,11 +40,22 @@ def _types_param(types: Iterable[PropertyType | str] | None) -> str:
     return ",".join(t.value for t in chosen)
 
 
+#: 온비드가 지역 조건(``lctnSdnm``)으로 받는 이름이 시·도 공식 이름과 다른 곳.
+#: 광주·전남은 ``전남광주통합특별시`` 하나로만 받고, ``광주광역시``·``전라남도``는 오류가 난다
+#: (2026-12-15 실제 응답 확인).
+#: 그래서 광주나 전남으로 찾으면 두 지역 물건이 함께 나온다.
+ONBID_SIDO_NAMES = {
+    "광주": "전남광주통합특별시",
+    "전남": "전남광주통합특별시",
+    MERGED_GWANGJU_JEONNAM: "전남광주통합특별시",
+}
+
+
 def _sido_full_name(region: str) -> str:
     sido = normalize_sido(region)
     if not sido:
         raise ValueError(f"알 수 없는 시·도: {region!r}")
-    return SIDO_ALIASES[sido][0]
+    return ONBID_SIDO_NAMES.get(sido) or SIDO_ALIASES[sido][0]
 
 
 def _unwrap(body: Any, operation: str) -> tuple[list[dict[str, Any]], int | None]:

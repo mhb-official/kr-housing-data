@@ -121,3 +121,10 @@ def test_detail_and_bid_results(make_http):
     assert params["cltrTypeCd"] == "0001" and params["opbdDtStart"] == params["opbdDtEnd"] == "20270114"
     assert results[0].winning_bid_won == 455_000_000 and results[0].winning_ratio == 88.87
     assert results[0].valid_bidders == 7 and results[0].opened_at == datetime(2027, 1, 14, 9, 0)
+
+
+@pytest.mark.parametrize("region", ["광주", "광주광역시", "전남", "전라남도", "광주·전남", "전남광주통합특별시"])
+def test_gwangju_jeonnam_uses_merged_name(make_http, region):
+    http, server = make_http(lambda _r: httpx.Response(200, json=load("onbid_list.json")))
+    OnbidClient(http=http).items(region=region, limit=1)
+    assert server.params()["lctnSdnm"] == "전남광주통합특별시"

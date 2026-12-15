@@ -5,7 +5,7 @@
 - :class:`OnbidClient` — 온비드 공매 물건·입찰결과
 """
 
-__version__ = "0.1.1"
+__version__ = "0.2.0"
 
 from .applyhome import ApplyhomeClient  # noqa: E402
 from .cache import FileCache, MemoryCache  # noqa: E402
