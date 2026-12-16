@@ -104,3 +104,19 @@ def test_missing_key_explains_how_to_apply(monkeypatch):
     assert result.is_error
     assert "활용신청" in result.content[0].text
     assert "KR_HOUSING_SERVICE_KEY" in KEY_HELP
+
+
+@pytest.mark.parametrize(
+    ("tool", "args", "match"),
+    [
+        ("search_cheongyak", {"month": "2027-01", "by": "invalid"}, "by"),
+        ("search_lh_notices", {}, "month"),
+        ("get_winners", {"house_manage_no": "1", "residence": "부산"}, "residence"),
+        ("search_onbid", {"region": "invalid"}, "시·도"),
+        ("get_onbid_results", {"month": "2027"}, "YYYY-MM"),
+    ],
+)
+def test_bad_tool_arguments_are_tool_errors(server, tool, args, match):
+    result = call(server, tool, args)
+    assert result.is_error
+    assert match in result.content[0].text

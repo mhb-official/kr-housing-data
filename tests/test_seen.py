@@ -87,3 +87,23 @@ def test_cli_only_new(monkeypatch, make_http, capsys, tmp_path):
     assert len(json.loads(capsys.readouterr().out)) > 0
     assert cli.main(args) == 0
     assert json.loads(capsys.readouterr().out) == []
+
+
+def test_failed_save_keeps_old_file_and_removes_temp(monkeypatch, tmp_path):
+    import kr_housing_data.seen as seen_module
+
+    path = tmp_path / "seen.json"
+    SeenStore(path).mark([Lh("a")])
+    original = path.read_bytes()
+
+    def fail_replace(_source, _destination):
+        raise OSError("disk failure")
+
+    monkeypatch.setattr(seen_module.os, "replace", fail_replace)
+    with pytest.raises(OSError, match="disk failure"):
+        SeenStore(path).mark([Lh("b")])
+    monkeypatch.undo()
+
+    assert path.read_bytes() == original
+    assert "lh:a" in SeenStore(path) and "lh:b" not in SeenStore(path)
+    assert [p.name for p in tmp_path.iterdir()] == ["seen.json"]

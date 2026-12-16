@@ -25,6 +25,22 @@ from .cache import Cache, cache_key
 from .errors import ApiError, RateLimitError, ServiceKeyError
 
 RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
+#: 서버가 Retry-After로 아무리 길게 기다리라 해도 이 초 넘게는 기다리지 않는다(멈춘 것처럼 보이지 않게).
+MAX_RETRY_AFTER = 60.0
+
+
+def retry_after_seconds(response: httpx.Response) -> float | None:
+    """``Retry-After`` 헤더(초 단위 숫자)를 읽는다. 없거나 날짜 형식·잘못된 값이면 ``None``."""
+    value = response.headers.get("Retry-After", "").strip()
+    try:
+        seconds = float(value)
+    except ValueError:
+        return None
+    if seconds != seconds or seconds < 0:  # NaN·음수
+        return None
+    return min(seconds, MAX_RETRY_AFTER)
+
+
 _KEY_IN_TEXT = re.compile(r"(?i)(servicekey=)[^&\s\"'>]+")
 
 
@@ -94,7 +110,9 @@ def parse_body(response: httpx.Response) -> Any:
             raise ApiError("API 응답(JSON)을 해석하지 못했습니다.", status_code=response.status_code) from None
     if text[0] == "<":
         # 공공 API 응답에는 DOCTYPE이 없다. 개체 확장 공격(XML 폭탄·외부 개체)을 파서 버전과 상관없이 막는다.
-        if "<!DOCTYPE" in text[:2048].upper() or "<!ENTITY" in text.upper():
+        # 앞부분만 보면 긴 주석 뒤에 숨긴 DOCTYPE을 놓치므로 본문 전체를 본다.
+        upper = text.upper()
+        if "<!DOCTYPE" in upper or "<!ENTITY" in upper:
             raise ApiError("API 응답(XML)에 허용하지 않는 DOCTYPE/ENTITY가 있습니다.", status_code=response.status_code)
         try:
             root = ET.fromstring(text)
@@ -171,9 +189,14 @@ class HttpClient:
         query = {(key_param or self.key_param): self._key, **params}
         label = label or url.rsplit("/", 1)[-1]
         last_error: Exception | None = None
+        server_wait: float | None = None
         for attempt in range(self.max_retries + 1):
             if attempt:
-                self._sleep(self.backoff * (2 ** (attempt - 1)))
+                wait = self.backoff * (2 ** (attempt - 1))
+                if server_wait is not None:
+                    wait = max(wait, server_wait)
+                self._sleep(wait)
+            server_wait = None
             try:
                 response = self._client.get(url, params=query)
             except httpx.TransportError as exc:
@@ -183,6 +206,7 @@ class HttpClient:
             if response.status_code in RETRY_STATUSES:
                 cls = RateLimitError if response.status_code == 429 else ApiError
                 last_error = cls(f"API 응답 {response.status_code}({label})", status_code=response.status_code)
+                server_wait = retry_after_seconds(response)
                 continue
             body = self._check(response, label)
             if self.cache is not None and key is not None:

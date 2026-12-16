@@ -150,3 +150,86 @@ def test_memory_cache_is_bounded():
     for i in range(5):
         cache.set(str(i), i)
     assert [cache.get(str(i)) for i in range(5)] == [None, None, 2, 3, 4]
+
+
+def test_doctype_after_long_comment_is_rejected(make_http):
+    xml = "<!--" + "x" * 2100 + "--><!DOCTYPE r><r>ok</r>"
+    http, _ = make_http(lambda _r: httpx.Response(200, text=xml))
+    with pytest.raises(ApiError, match="DOCTYPE"):
+        http.get("https://example.test/a", {})
+
+
+@pytest.mark.parametrize(
+    ("header", "expected"),
+    [("7", 7.0), ("0", 0.5), ("999", 60.0), ("Wed, 21 Oct 2026 07:28:00 GMT", 0.5), ("nan", 0.5), ("-3", 0.5)],
+)
+@pytest.mark.parametrize("status", [429, 503])
+def test_retry_after_is_respected_and_capped(make_http, status, header, expected):
+    waits: list[float] = []
+
+    def handler(request):
+        if not waits:
+            return httpx.Response(status, headers={"Retry-After": header})
+        return httpx.Response(200, json={"ok": True})
+
+    http, server = make_http(handler, sleep=waits.append, backoff=0.5)
+    assert http.get("https://example.test/a", {}) == {"ok": True}
+    assert waits == [expected]
+    assert len(server.requests) == 2
+
+
+def test_retry_after_applies_only_to_the_next_wait(make_http):
+    waits: list[float] = []
+    responses = iter(
+        [httpx.Response(429, headers={"Retry-After": "7"}), httpx.Response(503), httpx.Response(200, json={"ok": 1})]
+    )
+    http, _ = make_http(lambda _r: next(responses), sleep=waits.append, backoff=0.5)
+    assert http.get("https://example.test/a", {}) == {"ok": 1}
+    assert waits == [7.0, 1.0]
+
+
+@pytest.mark.parametrize("failure", ["transport", 429, 503])
+def test_retry_exhaustion_keeps_error_hides_key_and_does_not_cache(make_http, failure):
+    waits: list[float] = []
+    cache = MemoryCache()
+
+    def handler(request):
+        if failure == "transport":
+            raise httpx.ReadTimeout("serviceKey=test-key-not-real", request=request)
+        return httpx.Response(failure, text="busy")
+
+    http, server = make_http(handler, max_retries=2, backoff=1, sleep=waits.append, cache=cache)
+    expected = RateLimitError if failure == 429 else ApiError
+    for _ in range(2):
+        with pytest.raises(expected) as info:
+            http.get("https://example.test/a", {})
+        assert "test-key-not-real" not in str(info.value)
+        assert info.value.status_code == (None if failure == "transport" else failure)
+    assert waits == [1, 2, 1, 2]
+    assert len(server.requests) == 6
+
+
+@pytest.mark.parametrize(
+    ("status", "text", "error", "match"),
+    [
+        (401, "<html>denied</html>", ServiceKeyError, "HTTP 401"),
+        (403, "{broken", ServiceKeyError, "HTTP 403"),
+        (400, "bad request", ApiError, "400"),
+        (200, "", ApiError, "빈 응답"),
+        (200, "{broken", ApiError, "JSON"),
+        (200, "<broken>", ApiError, "XML"),
+        (200, "not JSON or XML", ApiError, "형식"),
+        (
+            200,
+            "<OpenAPI_ServiceResponse><cmmMsgHeader><returnReasonCode>23</returnReasonCode>"
+            "</cmmMsgHeader></OpenAPI_ServiceResponse>",
+            RateLimitError,
+            "한도",
+        ),
+    ],
+)
+def test_nonretryable_response_errors(make_http, status, text, error, match):
+    http, server = make_http(lambda _r: httpx.Response(status, text=text))
+    with pytest.raises(error, match=match):
+        http.get("https://example.test/a", {})
+    assert len(server.requests) == 1
