@@ -40,7 +40,8 @@ KEY_HELP = (
 )
 INSTRUCTIONS = (
     "한국 공공 주택 데이터 조회 도구입니다. 청약홈(분양 공고·경쟁률·당첨 가점), LH(분양·임대 공고), "
-    "온비드(부동산 공매 물건·입찰 결과)를 다룹니다. 금액은 원, 면적은 ㎡, 날짜는 YYYY-MM-DD입니다. "
+    "온비드(부동산 공매 물건·입찰 결과)를 다룹니다. 금액은 원, 면적은 ㎡, 날짜는 YYYY-MM-DD, 월은 YYYY-MM입니다. "
+    '시·도는 서울·경기 같은 짧은 이름이며, 광주·전남은 "광주·전남" 하나로 묶여 나옵니다. '
     "청약 공고를 찾은 뒤 house_manage_no로 주택형·경쟁률·당첨 가점을 더 물어볼 수 있습니다."
 )
 READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True)
@@ -113,7 +114,10 @@ def build_server(
 
     @server.tool(annotations=READ_ONLY)
     def get_house_types(house_manage_no: str, kind: str | None = None) -> dict[str, Any]:
-        """청약 공고 한 건의 주택형별 공급 세대수, 전용·공급면적(㎡), 분양 최고가(원)를 돌려줍니다."""
+        """청약 공고 한 건의 주택형별 공급 세대수, 전용·공급면적(㎡), 분양 최고가(원)를 돌려줍니다.
+
+        house_manage_no는 search_cheongyak 결과의 값입니다.
+        """
         return use(applyhome, ApplyhomeClient, lambda c: c.house_types(house_manage_no, kind))
 
     @server.tool(annotations=READ_ONLY)
@@ -141,7 +145,10 @@ def build_server(
 
     @server.tool(annotations=READ_ONLY)
     def get_winner_stats(start_month: str, end_month: str | None = None, region: str | None = None) -> dict[str, Any]:
-        """월별·지역별 가점제 당첨자 가점 통계(평균·중위·최고·최저). 월은 YYYY-MM."""
+        """월별·지역별 가점제 당첨자 가점 통계(평균·중위·최고·최저). 월은 YYYY-MM.
+
+        end_month를 비우면 start_month 이후 전부입니다. region은 시·도(서울, 경기 …).
+        """
         return use(
             applyhome,
             ApplyhomeClient,
@@ -160,7 +167,8 @@ def build_server(
     ) -> dict[str, Any]:
         """LH 분양·임대 공고를 게시일로 찾습니다.
 
-        month(YYYY-MM) 또는 start·end(YYYY-MM-DD). notice_type: 토지, 분양, 임대, 주거복지, 상가, 신혼희망타운.
+        month(YYYY-MM) 또는 start·end(YYYY-MM-DD, end를 비우면 오늘). region: 시·도(서울, 경기 …).
+        notice_type: 토지, 분양, 임대, 주거복지, 상가, 신혼희망타운.
         status: 공고중, 접수중, 접수마감, 정정공고중.
         """
 
@@ -184,7 +192,8 @@ def build_server(
         """온비드 부동산 공매 물건을 찾습니다.
 
         region: 시·도. month: 입찰 기간이 걸친 달(YYYY-MM). property_type: 압류재산, 국유재산 등.
-        usage: 용도 대분류(토지, 주거용건물 …). max_price: 최저입찰가 상한(원).
+        usage: 용도 대분류(토지, 주거용건물 …). max_price: 최저입찰가 상한(원). sigungu: 시·군·구(예: 강남구).
+        온비드는 광주·전남을 한 지역으로 다뤄서, 광주나 전남으로 찾으면 두 지역 물건이 함께 나옵니다.
         """
 
         def work(client: OnbidClient) -> list[Any]:
@@ -204,7 +213,10 @@ def build_server(
 
     @server.tool(annotations=READ_ONLY)
     def get_onbid_item(cltr_mng_no: str, pbct_cdtn_no: str | None = None) -> dict[str, Any]:
-        """온비드 물건 한 건의 상세(주소, 이용현황, 부대조건, 사진 주소)."""
+        """온비드 물건 한 건의 상세(주소, 이용현황, 부대조건, 사진 주소).
+
+        cltr_mng_no·pbct_cdtn_no는 search_onbid 결과의 같은 이름 값입니다.
+        """
 
         def work(client: OnbidClient) -> list[Any]:
             detail = client.detail(cltr_mng_no, pbct_cdtn_no)

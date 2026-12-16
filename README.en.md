@@ -6,14 +6,15 @@
 [![PyPI](https://img.shields.io/pypi/v/kr-housing-data.svg)](https://pypi.org/project/kr-housing-data/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-**A Python client for Korean public housing-subscription and public-auction data.** [한국어](README.md)
+**Python library and MCP server for Korean public housing data: Applyhome (청약홈) housing-subscription notices and results, LH sale and rental notices, and Onbid public auctions.** [한국어](README.md)
 
-It wraps the Open APIs published on Korea's public data portal (data.go.kr) and returns tidy, typed records.
+It wraps the read-only Open APIs on Korea's public data portal (data.go.kr), needs a free service key, and returns typed records (dates as `date`, prices as KRW `int`).
 
-- **Applyhome / 청약홈 (Korea Real Estate Board)**: new-housing subscription notices, unit types and prices,
-  competition rates, special-supply applications, winning point scores, monthly winner statistics
+- **Applyhome / 청약홈 (Korea Real Estate Board)**: notices for *housing subscription* (청약, Korea's application system
+  for newly built homes, allocated by points or lottery), unit types and prices, competition rates,
+  special-supply applications, winners' points (가점: lowest, highest, average), monthly winner statistics
 - **LH / 한국토지주택공사 (Korea Land & Housing Corp.)**: sale and rental notices, attachments, application windows
-- **Onbid / 온비드 (KAMCO)**: real-estate public-auction listings, item details, bid results
+- **Onbid / 온비드 (KAMCO, Korea Asset Management Corp.)**: real-estate public-auction listings, item details, bid results
 - **MCP server** for AI tools such as Claude and Codex
 
 ## What it normalizes
@@ -44,7 +45,7 @@ Python 3.10+. The only dependency is `httpx`.
 ## Service key
 
 Sign up at [data.go.kr](https://www.data.go.kr) and request access ("활용신청") to each service you need.
-One account key works for all of them once each service is approved.
+Your account gets a single service key; it works for every service once that service's application is approved.
 
 | Area | Service | Portal ID | Methods |
 |---|---|---|---|
@@ -57,7 +58,7 @@ One account key works for all of them once each service is approved.
 | Onbid | Real-estate item detail | [15157247](https://www.data.go.kr/data/15157247/openapi.do) | `detail` |
 | Onbid | Bid results | [15157252](https://www.data.go.kr/data/15157252/openapi.do) | `bid_results` |
 
-Pass the key as an argument or set an environment variable. Both the "encoded" and "decoded" key work.
+Pass the key as `service_key=` or set `KR_HOUSING_SERVICE_KEY` (`DATA_GO_KR_SERVICE_KEY` also works). Both the "encoded" and "decoded" key work.
 
 ```bash
 export KR_HOUSING_SERVICE_KEY="your-key"
@@ -72,10 +73,10 @@ from kr_housing_data import ApplyhomeClient, LhClient, OnbidClient, to_dataframe
 with ApplyhomeClient() as client:
     notices = client.notices(month="2027-01", region="서울")          # announced in Jan 2027, Seoul
     accepting = client.notices(month="2027-01", by="reception")       # application window overlaps Jan
-    types = client.house_types(notices[0].house_manage_no)            # units and top price (KRW)
-    rates = client.competition(notices[0].house_manage_no)            # by rank and residence
+    types = client.house_types(notices[0].house_manage_no)            # units, areas (m²), top price (KRW)
+    rates = client.competition(notices[0].house_manage_no)            # by priority (1st/2nd) and residence
     scores = client.winning_scores(notices[0].house_manage_no)        # lowest / highest / average points
-    df = to_dataframe(notices)
+    df = to_dataframe(notices)                                       # needs the [pandas] extra
 
 with LhClient() as client:
     lh = client.notices(date(2027, 1, 1), date(2027, 1, 31), types=["rental"], region="경기")
@@ -86,8 +87,9 @@ with OnbidClient() as client:
     results = client.bid_results(date(2027, 1, 1), date(2027, 1, 31))  # winning bids and ratios
 ```
 
-Notice kinds: `apt`, `remainder` (unranked / leftover units / cancelled-contract resupply), `officetel`,
-`rental` (public-supported private rental), `optional`.
+Notice kinds: `apt`, `remainder` (no-priority 무순위 sales, leftover units, cancelled-contract resupply),
+`officetel` (officetels and urban-type housing), `rental` (public-supported private rental),
+`optional` (discretionary supply, 임의공급).
 
 Caching: `ApplyhomeClient(cache=MemoryCache(ttl=600))` or `cache=FileCache("~/.cache/krhousing")`.
 Cache keys never contain the service key.
@@ -124,7 +126,7 @@ krhousing-mcp   # stdio
 
 Tools (all read-only): `search_cheongyak`, `get_house_types`, `get_competition`, `get_special_supply`,
 `get_winners`, `get_winner_stats`, `search_lh_notices`, `search_onbid`, `get_onbid_item`, `get_onbid_results`.
-The service key is read only from `KR_HOUSING_SERVICE_KEY`; without it, tools return an error explaining how to get one.
+The service key is read only from environment variables (`KR_HOUSING_SERVICE_KEY`, or `DATA_GO_KR_SERVICE_KEY` as a fallback); without either, tools return an error explaining how to get one.
 
 **Claude Desktop** (`claude_desktop_config.json`)
 
@@ -166,8 +168,8 @@ See [examples/with_publicdatareader.py](examples/with_publicdatareader.py) for u
 
 ## Status
 
-0.1.0 is the first public release; the API may change before 1.0 (see [CHANGELOG](CHANGELOG.md)).
-On 2026-12-15 every service was called once against the live APIs ([scripts/live_check.py](scripts/live_check.py)).
+The current release is 0.2.0; the API may change before 1.0 (see [CHANGELOG](CHANGELOG.md)).
+On 2026-12-15 each data.go.kr service was called against the live APIs ([scripts/live_check.py](scripts/live_check.py)).
 Verified: Applyhome notices, unit types, competition, special supply, winning scores, monthly score statistics
 (`score_stats`); LH notices and details; Onbid items (including the province filter), details and bid results.
 Not yet verified live: the Applyhome age-group statistics (`age_stats`), which follow the portal's published spec. Please open an issue if you see a mismatch.

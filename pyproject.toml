@@ -5,13 +5,13 @@ build-backend = "hatchling.build"
 [project]
 name = "kr-housing-data"
 dynamic = ["version"]
-description = "Korean public housing data client: Applyhome (청약홈) subscriptions, LH notices, Onbid (온비드) public auctions"
+description = "Python client and MCP server for Korean public housing data: Applyhome (청약홈) subscription notices, LH notices, Onbid (온비드) public auctions"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
 authors = [{ name = "kr-housing-data contributors" }]
-keywords = ["korea", "housing", "청약", "청약홈", "applyhome", "LH", "onbid", "온비드", "공매", "data.go.kr", "공공데이터"]
+keywords = ["korea", "housing", "청약", "청약홈", "applyhome", "LH", "onbid", "온비드", "공매", "data.go.kr", "공공데이터", "mcp", "mcp-server", "real-estate", "public-auction", "open-data"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
