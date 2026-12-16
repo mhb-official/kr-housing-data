@@ -49,3 +49,16 @@ def test_merged_gwangju_jeonnam_region():
     assert same_sido("광주", "전남광주통합특별시") and same_sido("전남", "광주·전남")
     assert not same_sido("서울", "광주·전남")
     assert not same_sido("광주", "전남")
+
+
+def test_date_edge_cases():
+    from datetime import date, datetime
+
+    from kr_housing_data._parse import to_date, to_datetime
+
+    assert to_date("202611") is None
+    assert to_date("2026-12-5") == date(2026, 12, 5)
+    assert to_datetime("2026-12-5 10:00:00") == datetime(2026, 12, 5, 10, 0)
+    assert to_datetime("2026.9.5 9:30") == datetime(2026, 9, 5, 9, 30)
+    assert to_datetime("202611201000") == datetime(2026, 11, 20, 10, 0)
+    assert to_datetime("2026-11-20") == datetime(2026, 11, 20)

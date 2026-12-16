@@ -29,6 +29,13 @@ from .onbid import OnbidClient
 from .seen import SeenStore
 
 
+def _positive_int(value: str) -> int:
+    number = int(value)
+    if number <= 0:
+        raise argparse.ArgumentTypeError("1 이상이어야 합니다.")
+    return number
+
+
 def _date(value: str) -> date:
     try:
         return date.fromisoformat(value)
@@ -186,14 +193,14 @@ def build_parser() -> argparse.ArgumentParser:
     o.add_argument("--type", action="append", help="재산유형(압류재산, 국유재산 …)")
     o.add_argument("--usage", help="용도 대분류(토지, 주거용건물 …)")
     o.add_argument("--max-price", type=int, help="최저입찰가 상한(원)")
-    o.add_argument("--limit", type=int, default=100)
+    o.add_argument("--limit", type=_positive_int, default=100)
 
     r = sub.add_parser("onbid-results", parents=[common], help="온비드 부동산 입찰 결과")
     r.add_argument("--month", help="개찰일(YYYY-MM)")
     r.add_argument("--start", type=_date)
     r.add_argument("--end", type=_date)
     r.add_argument("--region")
-    r.add_argument("--limit", type=int, default=100)
+    r.add_argument("--limit", type=_positive_int, default=100)
 
     for listing in (c, lh, o, r):
         listing.add_argument(
@@ -251,7 +258,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         results = run(args)
         if getattr(args, "only_new", None):
             results = SeenStore(args.only_new).filter_new(results)
-    except (KrHousingError, ValueError) as exc:
+    except (KrHousingError, ValueError, OSError) as exc:
         print(f"오류: {exc}", file=sys.stderr)
         return 1
     print(render([_flat(r) for r in results], COLUMNS[args.command], args.format))

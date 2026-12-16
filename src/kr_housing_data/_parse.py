@@ -16,6 +16,9 @@ from datetime import date, datetime
 from typing import Any
 
 _DIGITS = re.compile(r"\D")
+_DATETIME_SEP = re.compile(
+    r"((?:19|20)\d{2})[.\-/]\s*(\d{1,2})[.\-/]\s*(\d{1,2})\.?[\sT]+(\d{1,2}):(\d{2})(?::(\d{2}))?"
+)
 _DATE_IN_TEXT = re.compile(r"(20\d{2}|19\d{2})[.\-/]?\s*(\d{1,2})[.\-/]?\s*(\d{1,2})")
 _NUMBER = re.compile(r"-?\d[\d,]*(?:\.\d+)?")
 _TYPE_AREA = re.compile(r"0*(\d+(?:\.\d+)?)")
@@ -36,7 +39,10 @@ def to_date(value: Any) -> date | None:
     raw = text(value)
     if not raw:
         return None
-    if raw.isdigit() and len(raw) in (8, 12, 14):
+    if raw.isdigit():
+        # 숫자만 있으면 YYYYMMDD(뒤에 시각이 붙을 수 있음)만 날짜로 본다. ``202611``처럼 일이 없으면 None.
+        if len(raw) not in (8, 12, 14):
+            return None
         try:
             return date(int(raw[:4]), int(raw[4:6]), int(raw[6:8]))
         except ValueError:
@@ -55,8 +61,16 @@ def to_datetime(value: Any) -> datetime | None:
     if isinstance(value, datetime):
         return value
     raw = text(value)
+    match = _DATETIME_SEP.search(raw)
+    if match:
+        # 구분자가 있는 표기는 칸마다 따로 읽는다(``2026-12-5 9:30``처럼 0을 채우지 않은 값도).
+        y, mo, d, h, mi, sec = (int(g) if g else 0 for g in match.groups())
+        try:
+            return datetime(y, mo, d, h, mi, sec)
+        except ValueError:
+            return None
     digits = _DIGITS.sub("", raw)
-    if len(digits) >= 12:
+    if raw.isdigit() and len(digits) >= 12:
         try:
             return datetime(
                 int(digits[:4]),

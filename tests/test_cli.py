@@ -115,3 +115,18 @@ def test_only_new_second_run_is_empty(fake_clients, capsys, tmp_path, command):
     assert json.loads(capsys.readouterr().out)
     assert cli.main(args) == 0
     assert json.loads(capsys.readouterr().out) == []
+
+
+@pytest.mark.parametrize("value", ["0", "-1"])
+def test_limit_must_be_positive(capsys, value):
+    with pytest.raises(SystemExit) as info:
+        cli.main(["onbid", "--limit", value])
+    assert info.value.code == 2
+
+
+def test_unwritable_only_new_file_is_a_short_error(fake_clients, capsys, tmp_path):
+    fake_clients("LhClient", LhClient, lh_routes)
+    blocker = tmp_path / "file"
+    blocker.write_text("x")
+    assert cli.main(["lh", "--month", "2027-01", "--only-new", str(blocker / "seen.json")]) == 1
+    assert capsys.readouterr().err.startswith("오류:")

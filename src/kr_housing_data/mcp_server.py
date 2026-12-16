@@ -56,12 +56,16 @@ def _period(month: str | None, start: str | None, end: str | None) -> tuple[date
     raise ValueError("month(YYYY-MM) 또는 start(YYYY-MM-DD)를 주세요.")
 
 
-def _result(items: Iterable[Any], limit: int | None = None) -> dict[str, Any]:
+def _result(items: Iterable[Any], limit: int | None = None, *, partial: bool = False) -> dict[str, Any]:
+    """``partial``: 클라이언트가 이미 ``limit + 1``건까지만 받아 온 경우. 그때 잘렸으면 전체 건수를 모르므로 None."""
     records = plain(to_records(list(items)))
-    total = len(records)
-    if limit is not None and limit >= 0:
-        records = records[:limit]
-    return {"count": len(records), "total": total, "truncated": len(records) < total, "items": records}
+    total: int | None = len(records)
+    if limit is not None:
+        records = records[: max(limit, 0)]
+    truncated = total is not None and len(records) < total
+    if partial and truncated:
+        total = None
+    return {"count": len(records), "total": total, "truncated": truncated, "items": records}
 
 
 def build_server(
@@ -74,7 +78,12 @@ def build_server(
     cache = MemoryCache(ttl=600)
 
     def use(
-        factory: Callable[[], Any] | None, cls: type, work: Callable[[Any], Iterable[Any]], limit: int | None = None
+        factory: Callable[[], Any] | None,
+        cls: type,
+        work: Callable[[Any], Iterable[Any]],
+        limit: int | None = None,
+        *,
+        partial: bool = False,
     ) -> dict[str, Any]:
         """클라이언트를 열어 ``work``를 돌리고, 오류는 AI가 읽을 수 있는 문구(ToolError)로 바꾼다."""
         try:
@@ -83,7 +92,7 @@ def build_server(
             raise ToolError(KEY_HELP) from None
         try:
             with client:
-                return _result(work(client), limit)
+                return _result(work(client), limit, partial=partial)
         except ServiceKeyError as exc:
             raise ToolError(f"{exc} {KEY_HELP}") from None
         except (KrHousingError, ValueError) as exc:
@@ -206,10 +215,10 @@ def build_server(
                 bid_end=bid_end,
                 usage=usage,
                 max_price=max_price,
-                limit=limit,
+                limit=max(limit, 0) + 1,  # 한 건 더 받아 잘렸는지(truncated) 알 수 있게 한다
             )
 
-        return use(onbid, OnbidClient, work, limit)
+        return use(onbid, OnbidClient, work, limit, partial=True)
 
     @server.tool(annotations=READ_ONLY)
     def get_onbid_item(cltr_mng_no: str, pbct_cdtn_no: str | None = None) -> dict[str, Any]:
@@ -230,9 +239,9 @@ def build_server(
 
         def work(client: OnbidClient) -> list[Any]:
             first, last = month_range(month)
-            return client.bid_results(first, last, region=region, limit=limit)
+            return client.bid_results(first, last, region=region, limit=max(limit, 0) + 1)
 
-        return use(onbid, OnbidClient, work, limit)
+        return use(onbid, OnbidClient, work, limit, partial=True)
 
     return server
 

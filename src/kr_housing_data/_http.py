@@ -100,7 +100,7 @@ def xml_to_obj(element: ET.Element) -> Any:
 
 
 def parse_body(response: httpx.Response) -> Any:
-    text = response.text.strip()
+    text = response.text.lstrip("\ufeff").strip()
     if not text:
         raise ApiError("API가 빈 응답을 돌려줬습니다.", status_code=response.status_code)
     if text[0] in "{[":
@@ -125,6 +125,8 @@ def parse_body(response: httpx.Response) -> Any:
 #: 게이트웨이 사유 코드(``returnReasonCode``) → 종류
 _KEY_REASONS = {"20", "21", "30", "31", "32", "33"}
 _LIMIT_REASONS = {"22", "23"}
+#: 초당 한도(잠깐 뒤 다시 하면 되는 것). 일일 한도(22)는 재시도해도 소용없다.
+PER_SECOND_LIMIT_CODES = frozenset({"23"})
 
 
 def _gateway_error(body: Any) -> None:
@@ -179,7 +181,17 @@ class HttpClient:
     def close(self) -> None:
         self._client.close()
 
-    def get(self, url: str, params: dict[str, Any], *, key_param: str | None = None, label: str = "") -> Any:
+    def get(
+        self,
+        url: str,
+        params: dict[str, Any],
+        *,
+        key_param: str | None = None,
+        label: str = "",
+        validate: Callable[[Any], object] | None = None,
+    ) -> Any:
+        """GET 요청. ``validate``는 본문 안의 오류(결과 코드 등)를 검사해 예외를 던지는 함수로,
+        통과한 본문만 캐시에 넣는다(오류 응답이 캐시에 남아 키를 바꿔도 계속 실패하는 일을 막는다)."""
         key = None
         if self.cache is not None:
             key = cache_key(url, params)
@@ -203,12 +215,23 @@ class HttpClient:
                 # 예외 문구에 주소(=키)가 섞이지 않도록 종류 이름만 남긴다.
                 last_error = ApiError(f"요청 실패({label}): {type(exc).__name__}")
                 continue
+            except httpx.HTTPError as exc:
+                # 깨진 압축 본문(DecodingError) 등. 재시도해도 같으므로 바로 알린다.
+                raise ApiError(f"응답을 읽지 못했습니다({label}): {type(exc).__name__}") from None
             if response.status_code in RETRY_STATUSES:
                 cls = RateLimitError if response.status_code == 429 else ApiError
                 last_error = cls(f"API 응답 {response.status_code}({label})", status_code=response.status_code)
                 server_wait = retry_after_seconds(response)
                 continue
-            body = self._check(response, label)
+            try:
+                body = self._check(response, label)
+                if validate is not None:
+                    validate(body)
+            except RateLimitError as exc:
+                if exc.code in PER_SECOND_LIMIT_CODES:
+                    last_error = exc
+                    continue
+                raise
             if self.cache is not None and key is not None:
                 self.cache.set(key, body)
             return body

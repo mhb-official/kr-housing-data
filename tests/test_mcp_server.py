@@ -120,3 +120,10 @@ def test_bad_tool_arguments_are_tool_errors(server, tool, args, match):
     result = call(server, tool, args)
     assert result.is_error
     assert match in result.content[0].text
+
+
+def test_onbid_truncation_is_reported(server):
+    data = payload(call(server, "search_onbid", {"limit": 1}))
+    assert data["count"] == 1
+    assert data["truncated"] is True
+    assert data["total"] is None

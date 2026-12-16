@@ -280,6 +280,13 @@ def _month_digits(month: str) -> str:
     return start.strftime("%Y%m")
 
 
+def _data(body: Any, operation: str) -> list[Any]:
+    data = body.get("data") if isinstance(body, dict) else None
+    if not isinstance(data, list):
+        raise ApiError(f"청약홈 응답에 data가 없습니다({operation}).")
+    return data
+
+
 def _month_cond(start_month: str, end_month: str | None) -> dict[str, str]:
     cond = {"STAT_DE::GTE": _month_digits(start_month)}
     if end_month:
@@ -339,10 +346,10 @@ class ApplyhomeClient:
         while True:
             params: dict[str, Any] = {"page": page, "perPage": PAGE_SIZE}
             params.update({f"cond[{name}]": value for name, value in (conditions or {}).items()})
-            body = self._http.get(f"{base_url}/{operation}", params, label=operation)
-            data = body.get("data") if isinstance(body, dict) else None
-            if not isinstance(data, list):
-                raise ApiError(f"청약홈 응답에 data가 없습니다({operation}).")
+            body = self._http.get(
+                f"{base_url}/{operation}", params, label=operation, validate=lambda b: _data(b, operation)
+            )
+            data = _data(body, operation)
             for row in data:
                 if isinstance(row, dict):
                     yield row

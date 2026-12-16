@@ -153,7 +153,13 @@ class LhClient:
         self.close()
 
     def _call(self, operation: str, params: dict[str, Any]) -> dict[str, Any]:
-        body = self._http.get(f"{BASE_URL}/{operation}", params, key_param="ServiceKey", label=operation)
+        body = self._http.get(
+            f"{BASE_URL}/{operation}",
+            params,
+            key_param="ServiceKey",
+            label=operation,
+            validate=lambda b: _merge(b, operation),
+        )
         return _merge(body, operation)
 
     def notices(

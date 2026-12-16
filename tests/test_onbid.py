@@ -128,3 +128,23 @@ def test_gwangju_jeonnam_uses_merged_name(make_http, region):
     http, server = make_http(lambda _r: httpx.Response(200, json=load("onbid_list.json")))
     OnbidClient(http=http).items(region=region, limit=1)
     assert server.params()["lctnSdnm"] == "전남광주통합특별시"
+
+
+@pytest.mark.parametrize("limit", [0, -5])
+def test_non_positive_limit_returns_nothing(make_http, limit):
+    http, server = make_http(lambda _r: httpx.Response(200, json=load("onbid_list.json")))
+    assert OnbidClient(http=http).items(limit=limit) == []
+    assert server.requests == []
+
+
+def test_key_error_body_is_not_cached(make_http):
+    from kr_housing_data.cache import MemoryCache
+
+    denied = {"header": {"resultCode": "30", "resultMsg": "SERVICE KEY IS NOT REGISTERED"}}
+    bodies = iter([denied, load("onbid_list.json")])
+    http, server = make_http(lambda _r: httpx.Response(200, json=next(bodies)), cache=MemoryCache())
+    client = OnbidClient(http=http)
+    with pytest.raises(ServiceKeyError):
+        client.items(limit=1)
+    assert len(client.items(limit=1)) == 1
+    assert len(server.requests) == 2

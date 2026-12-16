@@ -178,12 +178,15 @@ class OnbidClient:
 
     def rows(self, operation: str, params: dict[str, Any], *, limit: int | None = None) -> Iterator[dict[str, Any]]:
         """``operation``의 행을 쪽을 넘기며 돌려준다. ``limit``건을 채우면 멈춘다."""
+        if limit is not None and limit <= 0:
+            return
         count = 0
         for page in range(1, MAX_PAGES + 1):
             body = self._http.get(
                 f"{BASE_URL}/{operation}",
                 {"pageNo": page, "numOfRows": PAGE_SIZE, "resultType": "json", **params},
                 label=operation,
+                validate=lambda b: _unwrap(b, operation),
             )
             rows, total = _unwrap(body, operation)
             for row in rows:

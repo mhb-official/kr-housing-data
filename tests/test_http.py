@@ -221,7 +221,7 @@ def test_retry_exhaustion_keeps_error_hides_key_and_does_not_cache(make_http, fa
         (200, "not JSON or XML", ApiError, "형식"),
         (
             200,
-            "<OpenAPI_ServiceResponse><cmmMsgHeader><returnReasonCode>23</returnReasonCode>"
+            "<OpenAPI_ServiceResponse><cmmMsgHeader><returnReasonCode>22</returnReasonCode>"
             "</cmmMsgHeader></OpenAPI_ServiceResponse>",
             RateLimitError,
             "한도",
@@ -233,3 +233,98 @@ def test_nonretryable_response_errors(make_http, status, text, error, match):
     with pytest.raises(error, match=match):
         http.get("https://example.test/a", {})
     assert len(server.requests) == 1
+
+
+def test_per_second_limit_is_retried(make_http):
+    limited = (
+        "<OpenAPI_ServiceResponse><cmmMsgHeader><returnReasonCode>23</returnReasonCode>"
+        "</cmmMsgHeader></OpenAPI_ServiceResponse>"
+    )
+    responses = iter([httpx.Response(200, text=limited), httpx.Response(200, json={"ok": 1})])
+    http, server = make_http(lambda _r: next(responses))
+    assert http.get("https://example.test/a", {}) == {"ok": 1}
+    assert len(server.requests) == 2
+
+
+def test_body_errors_found_by_validate_are_not_cached(make_http):
+    bodies = iter([{"result": "bad"}, {"result": "ok"}])
+    http, server = make_http(lambda _r: httpx.Response(200, json=next(bodies)), cache=MemoryCache())
+
+    def validate(body):
+        if body["result"] != "ok":
+            raise ApiError("bad body")
+
+    with pytest.raises(ApiError):
+        http.get("https://example.test/a", {}, validate=validate)
+    assert http.get("https://example.test/a", {}, validate=validate) == {"result": "ok"}
+    assert http.get("https://example.test/a", {}, validate=validate) == {"result": "ok"}
+    assert len(server.requests) == 2
+
+
+def test_undecodable_body_becomes_api_error(make_http):
+    def handler(request):
+        raise httpx.DecodingError("bad gzip serviceKey=test-key-not-real", request=request)
+
+    http, _ = make_http(handler)
+    with pytest.raises(ApiError) as info:
+        http.get("https://example.test/a", {})
+    assert "DecodingError" in str(info.value)
+    assert "test-key-not-real" not in str(info.value)
+
+
+def test_json_with_bom_is_parsed(make_http):
+    http, _ = make_http(lambda _r: httpx.Response(200, content='\ufeff{"ok": 1}'.encode("utf-8")))
+    assert http.get("https://example.test/a", {}) == {"ok": 1}
+
+
+def test_memory_cache_is_thread_safe():
+    import threading
+
+    cache = MemoryCache(ttl=0, max_items=8)
+    errors: list[BaseException] = []
+
+    def hammer(n):
+        try:
+            for i in range(3000):
+                cache.set(str((n * 7 + i) % 20), i)
+                cache.get(str(i % 20))
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    threads = [threading.Thread(target=hammer, args=(n,)) for n in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert errors == []
+
+
+def test_file_cache_write_failure_is_ignored(tmp_path):
+    blocker = tmp_path / "not-a-dir"
+    blocker.write_text("x")
+    cache = FileCache(blocker / "cache")
+    cache.set("k", {"v": 1})  # 디렉터리를 만들 수 없어도 예외 없이 넘어간다
+    assert cache.get("k") is None
+
+
+def test_file_cache_concurrent_writes(tmp_path):
+    import threading
+
+    cache = FileCache(tmp_path)
+    errors: list[BaseException] = []
+
+    def write(n):
+        try:
+            for i in range(200):
+                cache.set("same", {"n": n, "i": i})
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    threads = [threading.Thread(target=write, args=(n,)) for n in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert errors == []
+    assert cache.get("same") is not None
+    assert not list(tmp_path.glob("*.tmp"))
