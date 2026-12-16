@@ -5,6 +5,8 @@
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-17
+
 ### 고침
 - 429·5xx로 재시도할 때 서버가 준 `Retry-After`(초)를 지킵니다. 전에는 무시하고 0.5초 만에 다시 불렀습니다. 너무 긴 값은 60초로 자릅니다.
 - 본문 안에 실린 오류(온비드 `resultCode`, LH `SS_CODE`, 청약홈 `data` 없음)까지 통과한 응답만 캐시에 넣습니다. 전에는 키 거부·한도 초과 응답이 캐시에 남아, 키를 바꿔도 캐시 기간(MCP 10분, 명령줄 1시간) 동안 같은 오류가 났습니다.
@@ -71,7 +73,8 @@
 - 2026-12-14 실제 API로 서비스마다 한 번씩 불러 확인했습니다. 청약홈 월별 통계(`score_stats`, `age_stats`)만 아직 실제 응답으로 확인하지 못했습니다.
 - `apis.data.go.kr`의 키 오류는 JSON·HTTP 403으로 오며 `errMsg`에 영어 코드, `returnAuthMsg`에 한글 문구가 담깁니다. 둘 다 `ServiceKeyError`로 바꿉니다.
 
-[Unreleased]: https://github.com/mhb-official/kr-housing-data/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/mhb-official/kr-housing-data/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/mhb-official/kr-housing-data/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/mhb-official/kr-housing-data/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/mhb-official/kr-housing-data/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/mhb-official/kr-housing-data/releases/tag/v0.1.0
