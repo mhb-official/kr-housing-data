@@ -11,7 +11,6 @@
 
 from __future__ import annotations
 
-import html
 import re
 from datetime import date, datetime
 from typing import Any
@@ -28,11 +27,7 @@ MANWON = 10_000
 
 
 def text(value: Any) -> str:
-    """앞뒤 공백을 지운 문자열. 청약홈·LH는 주소와 이름에 ``&amp;`` 같은 HTML 표기를 그대로 담아 주므로 푼다."""
-    if value is None:
-        return ""
-    raw = str(value).strip()
-    return html.unescape(raw) if "&" in raw else raw
+    return "" if value is None else str(value).strip()
 
 
 def to_date(value: Any) -> date | None:
