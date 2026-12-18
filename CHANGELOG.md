@@ -5,6 +5,8 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-19
+
 ### 추가
 - `krhousing notify`: 새로 올라온 청약홈·LH·온비드 항목을 텔레그램·디스코드·슬랙으로 보냅니다. 보낼 곳은 환경변수로 정하고, 없으면 화면에 출력합니다.
   - 처음 실행은 지금 있는 항목을 기록만 하고 "알림을 시작했습니다" 한 건만 보냅니다(`--send-first-run`으로 바꿀 수 있음).
@@ -87,7 +89,8 @@
 - 2026-12-14 실제 API로 서비스마다 한 번씩 불러 확인했습니다. 청약홈 월별 통계(`score_stats`, `age_stats`)만 아직 실제 응답으로 확인하지 못했습니다.
 - `apis.data.go.kr`의 키 오류는 JSON·HTTP 403으로 오며 `errMsg`에 영어 코드, `returnAuthMsg`에 한글 문구가 담깁니다. 둘 다 `ServiceKeyError`로 바꿉니다.
 
-[Unreleased]: https://github.com/mhb-official/kr-housing-data/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/mhb-official/kr-housing-data/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/mhb-official/kr-housing-data/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/mhb-official/kr-housing-data/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/mhb-official/kr-housing-data/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/mhb-official/kr-housing-data/compare/v0.1.0...v0.1.1
