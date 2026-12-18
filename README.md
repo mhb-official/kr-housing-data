@@ -229,7 +229,7 @@ krhousing notify --seen ~/.krhousing/onbid.json --source onbid --region 서울 -
 
 - 보내기에 실패하면 기록하지 않습니다. 다음 실행에서 다시 보냅니다.
 - 한 번에 30건까지 자세히 보내고, 넘는 것은 건수만 적습니다(`--max-items`). 청약·LH·공매에서 고르게 골라 한쪽이 많아도 다른 쪽이 묻히지 않습니다.
-- 공매는 물건이 많습니다. 조건 없이 서울 전체를 보면 500건을 넘으니 `--onbid-usage`, `--onbid-max-price`로 좁혀 쓰세요.
+- 공매는 물건이 많습니다. 조건 없이 서울 전체를 보면 500건을 넘으니 `--onbid-usage 주거용건물`(용도), `--onbid-usage-detail 아파트`(세부 용도), `--onbid-max-price`로 좁혀 쓰세요.
 - 토큰·웹훅 주소는 오류 문구에 나오지 않습니다. 디스코드·슬랙에서 공고 제목이 `@everyone` 같은 호출을 하지 못하게 막습니다.
 
 ## MCP 서버 (AI 도구에서 쓰기)

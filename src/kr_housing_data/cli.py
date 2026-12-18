@@ -197,7 +197,8 @@ def build_parser() -> argparse.ArgumentParser:
     o.add_argument("--region")
     o.add_argument("--sigungu")
     o.add_argument("--type", action="append", help="재산유형(압류재산, 국유재산 …)")
-    o.add_argument("--usage", help="용도 대분류(토지, 주거용건물 …)")
+    o.add_argument("--usage", help="용도(주거용건물, 토지, 상가용및업무용건물 …)")
+    o.add_argument("--usage-detail", help="세부 용도(아파트, 다세대주택, 근린생활시설 …)")
     o.add_argument("--max-price", type=int, help="최저입찰가 상한(원)")
     o.add_argument("--limit", type=_positive_int, default=100)
 
@@ -236,7 +237,8 @@ def build_parser() -> argparse.ArgumentParser:
     n.add_argument("--kind", action="append", help="청약 공고 유형(apt, remainder, officetel, rental, optional)")
     n.add_argument("--lh-type", action="append", help="LH 공고유형(분양, 임대 …)")
     n.add_argument("--onbid-type", action="append", help="온비드 재산유형(압류재산, 국유재산 …)")
-    n.add_argument("--onbid-usage", help="온비드 용도 대분류(토지, 주거용건물 …)")
+    n.add_argument("--onbid-usage", help="온비드 용도(주거용건물, 토지, 상가용및업무용건물 …)")
+    n.add_argument("--onbid-usage-detail", help="온비드 세부 용도(아파트, 다세대주택 …)")
     n.add_argument("--onbid-max-price", type=int, help="온비드 최저입찰가 상한(원)")
     n.add_argument("--max-items", type=_positive_int, default=30, help="한 번에 자세히 보낼 최대 건수(넘으면 건수만)")
     n.add_argument("--send-first-run", action="store_true", help="처음 실행에도 지금 있는 항목을 모두 보낸다")
@@ -280,6 +282,7 @@ def run(args: argparse.Namespace) -> list[Any]:
                 bid_start=bid_start,
                 bid_end=bid_end,
                 usage=args.usage,
+                usage_detail=args.usage_detail,
                 max_price=args.max_price,
                 limit=args.limit,
             )
@@ -318,6 +321,7 @@ def _collect(args: argparse.Namespace) -> tuple[list[Any], list[str]]:
                         bid_start=today,
                         bid_end=today + timedelta(days=30),
                         usage=args.onbid_usage,
+                        usage_detail=args.onbid_usage_detail,
                         max_price=args.onbid_max_price,
                         limit=ONBID_NOTIFY_LIMIT + 1,
                     )

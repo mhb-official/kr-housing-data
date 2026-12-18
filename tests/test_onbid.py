@@ -27,7 +27,7 @@ def test_items_parse_units_and_params(make_http):
     assert params["resultType"] == "json"
     first, second = items
     assert first.sido == "서울" and first.location == "서울 가상구 가상동"
-    assert first.usage == "토지 > 대지"
+    assert first.usage == "부동산 > 토지 > 대지"
     assert first.appraised_won == 512_000_000 and first.min_bid_won == 409_600_000
     assert first.min_bid_ratio == 80.0
     assert first.bid_start == datetime(2027, 1, 11, 10, 0)
@@ -168,3 +168,25 @@ def test_error_without_header_code_still_says_why(make_http, body, expected):
 def test_top_level_no_data_code_is_empty(make_http):
     http, _ = make_http(lambda _r: httpx.Response(200, json={"resultCode": "03", "resultMsg": "NODATA_ERROR"}))
     assert OnbidClient(http=http).items(limit=1) == []
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "expected"),
+    [
+        ({"usage": "주거용건물"}, {"cltrUsgMclsCtgrNm": "주거용건물"}),
+        ({"usage": "부동산"}, {"cltrUsgLclsCtgrNm": "부동산"}),
+        (
+            {"usage": "주거용건물", "usage_detail": "아파트"},
+            {"cltrUsgMclsCtgrNm": "주거용건물", "cltrUsgSclsCtgrNm": "아파트"},
+        ),
+    ],
+)
+def test_usage_goes_to_middle_class(make_http, kwargs, expected):
+    # 실제 API: 대분류는 "부동산" 하나뿐이고, 주거용건물·토지는 중분류(2026-12 확인).
+    http, server = make_http(lambda _r: httpx.Response(200, json=load("onbid_list.json")))
+    OnbidClient(http=http).items(limit=1, **kwargs)
+    params = server.params()
+    for name, value in expected.items():
+        assert params[name] == value
+    for name in {"cltrUsgLclsCtgrNm", "cltrUsgMclsCtgrNm", "cltrUsgSclsCtgrNm"} - set(expected):
+        assert name not in params

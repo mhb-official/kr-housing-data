@@ -236,6 +236,7 @@ class OnbidClient:
         max_price: int | None = None,
         name: str | None = None,
         usage: str | None = None,
+        usage_detail: str | None = None,
         private_contract: bool = False,
         limit: int | None = None,
     ) -> list[OnbidItem]:
@@ -245,7 +246,9 @@ class OnbidClient:
         :param property_types: 재산유형. 비우면 불용품을 뺀 전체.
         :param bid_start: 입찰 기간 검색 시작일. ``bid_end``와 함께 준다.
         :param min_price: 최저입찰가 하한(원).
-        :param usage: 용도 대분류 이름(예: ``"토지"``, ``"주거용건물"``).
+        :param usage: 용도 중분류(``"주거용건물"``, ``"토지"``, ``"상가용및업무용건물"`` …). 대분류는 모두
+            ``"부동산"``이라, ``"부동산"``을 주면 대분류 조건으로 보낸다.
+        :param usage_detail: 용도 소분류(``"아파트"``, ``"다세대주택"``, ``"근린생활시설"`` …).
         :param private_contract: True면 수의계약 가능 물건만.
         """
         params: dict[str, Any] = {
@@ -266,7 +269,11 @@ class OnbidClient:
         if name:
             params["onbidCltrNm"] = name
         if usage:
-            params["cltrUsgLclsCtgrNm"] = usage
+            # 실제 응답(2026-12 확인): 대분류는 "부동산" 하나이고, 주거용건물·토지는 중분류다.
+            # 0.2.x까지는 usage를 대분류 조건으로 보내서 "주거용건물"이 0건이나 오류가 났다.
+            params["cltrUsgLclsCtgrNm" if usage == "부동산" else "cltrUsgMclsCtgrNm"] = usage
+        if usage_detail:
+            params["cltrUsgSclsCtgrNm"] = usage_detail
         return [item_from_row(row) for row in self.rows(LIST_OPERATION, params, limit=limit)]
 
     def detail(self, cltr_mng_no: str, pbct_cdtn_no: str | None = None) -> OnbidItemDetail | None:

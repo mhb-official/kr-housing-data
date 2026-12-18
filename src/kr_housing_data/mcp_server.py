@@ -195,13 +195,15 @@ def build_server(
         sigungu: str | None = None,
         property_type: str | None = None,
         usage: str | None = None,
+        usage_detail: str | None = None,
         max_price: int | None = None,
         limit: int = 50,
     ) -> dict[str, Any]:
         """온비드 부동산 공매 물건을 찾습니다.
 
         region: 시·도. month: 입찰 기간이 걸친 달(YYYY-MM). property_type: 압류재산, 국유재산 등.
-        usage: 용도 대분류(토지, 주거용건물 …). max_price: 최저입찰가 상한(원). sigungu: 시·군·구(예: 강남구).
+        usage: 용도(주거용건물, 토지, 상가용및업무용건물 …). usage_detail: 세부 용도(아파트, 다세대주택,
+        근린생활시설 …). max_price: 최저입찰가 상한(원). sigungu: 시·군·구(예: 강남구).
         온비드는 광주·전남을 한 지역으로 다뤄서, 광주나 전남으로 찾으면 두 지역 물건이 함께 나옵니다.
         """
 
@@ -214,6 +216,7 @@ def build_server(
                 bid_start=bid_start,
                 bid_end=bid_end,
                 usage=usage,
+                usage_detail=usage_detail,
                 max_price=max_price,
                 limit=max(limit, 0) + 1,  # 한 건 더 받아 잘렸는지(truncated) 알 수 있게 한다
             )
