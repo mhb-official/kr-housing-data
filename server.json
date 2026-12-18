@@ -7,19 +7,19 @@
     "url": "https://github.com/mhb-official/kr-housing-data",
     "source": "github"
   },
-  "version": "0.2.1",
+  "version": "0.3.0",
   "packages": [
     {
       "registryType": "pypi",
       "registryBaseUrl": "https://pypi.org",
       "identifier": "kr-housing-data",
-      "version": "0.2.1",
+      "version": "0.3.0",
       "runtimeHint": "uvx",
       "runtimeArguments": [
         {
           "type": "named",
           "name": "--from",
-          "value": "kr-housing-data[mcp]==0.2.1"
+          "value": "kr-housing-data[mcp]==0.3.0"
         }
       ],
       "transport": {

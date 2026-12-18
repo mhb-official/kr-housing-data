@@ -13,6 +13,7 @@
 - **청약홈(한국부동산원)**: 분양 공고, 주택형별 분양가, 경쟁률, 특별공급 신청 현황, 당첨 가점, 월별 당첨자 통계
 - **LH(한국토지주택공사)**: 분양·임대 공고 목록, 첨부 공고문, 청약 접수 기간
 - **온비드(한국자산관리공사)**: 부동산 공매 물건, 물건 상세, 입찰 결과(낙찰가·낙찰가율)
+- **새 공고 알림**: 새로 올라온 청약·LH·공매 공고를 텔레그램·디스코드·슬랙으로. GitHub Actions 템플릿을 넣으면 서버 없이 돌아갑니다
 - **MCP 서버**: Claude·Codex 같은 AI 도구에서 위 데이터를 바로 조회
 
 같은 API를 쓰는 개인 도구가 많지만, 다들 페이지 넘김·날짜 형식·오류 처리를 처음부터 다시 짭니다.
@@ -187,6 +188,48 @@ with ApplyhomeClient() as client:
     for notice in seen.filter_new(client.notices(month="2027-01", region="서울")):
         print(notice.name)   # 처음 보는 공고만
 ```
+
+### 새 공고 알림 받기 (텔레그램·디스코드·슬랙)
+
+`krhousing notify`는 새로 올라온 공고를 메시지로 보냅니다. 서버가 없어도 GitHub Actions로 하루 두 번 돌릴 수 있습니다.
+
+1. 내 GitHub 저장소(비공개 추천)에 [`examples/github-actions/krhousing-alert.yml`](examples/github-actions/krhousing-alert.yml)을
+   `.github/workflows/krhousing-alert.yml`로 넣습니다. 파일 안의 `--region 서울` 같은 조건을 원하는 대로 바꿉니다.
+2. 저장소 Settings → Secrets and variables → Actions에 비밀값을 넣습니다.
+
+   | 비밀값 | 내용 |
+   |---|---|
+   | `KR_HOUSING_SERVICE_KEY` | 공공데이터포털 서비스 키(필수) |
+   | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | 텔레그램으로 받을 때. 봇은 @BotFather에서 만듭니다 |
+   | `DISCORD_WEBHOOK_URL` | 디스코드 채널 설정 → 연동 → 웹후크 주소 |
+   | `SLACK_WEBHOOK_URL` | 슬랙 Incoming Webhook 주소 |
+
+3. Actions 탭에서 워크플로를 한 번 직접 실행합니다. "알림을 시작했습니다" 메시지가 오면 설정이 끝난 것입니다.
+
+처음 실행은 지금 올라와 있는 공고를 기록만 합니다. 그다음부터 새로 올라온 것만 이렇게 옵니다.
+
+```text
+새로 올라온 공고 2건
+
+[청약] 서울 · 가상동 예시아파트 (APT, 320세대)
+  접수 1/19~1/21 · 발표 1/27
+  https://www.applyhome.co.kr/...
+
+[LH 국민임대] 경기 · 가상지구 국민임대주택 예비입주자 모집
+  접수중 · 마감 2027-01-30
+  https://apply.lh.or.kr/...
+```
+
+내 컴퓨터나 서버의 cron에서도 같은 명령을 씁니다. 보낼 곳 환경변수가 없으면 화면에 출력합니다.
+
+```bash
+krhousing notify --seen ~/.krhousing/alert.json --region 서울 --source cheongyak --source lh --dry-run
+krhousing notify --seen ~/.krhousing/onbid.json --source onbid --region 서울 --onbid-usage 주거용건물 --onbid-max-price 300000000
+```
+
+- 보내기에 실패하면 기록하지 않습니다. 다음 실행에서 다시 보냅니다.
+- 한 번에 30건까지 자세히 보내고, 넘는 것은 건수만 적습니다(`--max-items`).
+- 토큰·웹훅 주소는 오류 문구에 나오지 않습니다. 디스코드·슬랙에서 공고 제목이 `@everyone` 같은 호출을 하지 못하게 막습니다.
 
 ## MCP 서버 (AI 도구에서 쓰기)
 

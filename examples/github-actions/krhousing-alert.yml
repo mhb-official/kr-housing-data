@@ -1,0 +1,71 @@
+# 새 청약·LH 공고 알림 (GitHub Actions)
+#
+# 쓰는 법
+#   1. 내 저장소(비공개 추천)에 이 파일을 .github/workflows/krhousing-alert.yml 로 넣는다.
+#   2. 저장소 Settings → Secrets and variables → Actions 에 비밀값을 넣는다.
+#        KR_HOUSING_SERVICE_KEY   공공데이터포털 서비스 키 (필수)
+#        TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID   텔레그램으로 받을 때
+#        DISCORD_WEBHOOK_URL      디스코드로 받을 때
+#        SLACK_WEBHOOK_URL        슬랙으로 받을 때
+#      보낼 곳은 하나만 넣어도 된다.
+#   3. Actions 탭에서 이 워크플로를 한 번 직접 실행(Run workflow)한다.
+#      처음 실행은 지금 올라와 있는 공고를 기록만 하고 "알림을 시작했습니다" 한 건만 보낸다.
+#      이 메시지가 오면 설정이 된 것이다. 그다음부터 새로 올라온 공고만 온다.
+#
+# 무엇을 볼지는 아래 notify 줄의 옵션으로 바꾼다(krhousing notify --help).
+#   --region 서울            시·도
+#   --source cheongyak       청약홈 분양 공고 / lh: LH 공고 / onbid: 온비드 공매 (여러 번 가능)
+#   --kind apt --kind remainder   청약 공고 유형
+#   --lh-type 임대           LH 공고유형
+#   --onbid-usage 주거용건물 --onbid-max-price 300000000   공매 조건
+#
+# 이미 보낸 공고 목록(seen.json)은 Actions 캐시에 둔다. 7일 넘게 실행되지 않으면 캐시가 지워져
+# 다음 실행이 "처음 실행"으로 돌아간다(공고를 한꺼번에 다시 보내지는 않는다).
+
+name: 새 청약·공고 알림
+
+on:
+  schedule:
+    - cron: "5 0,9 * * *" # 한국 시간 09:05, 18:05 (GitHub 사정으로 조금 늦을 수 있다)
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: krhousing-alert
+  cancel-in-progress: false
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: kr-housing-data 설치
+        run: pip install "kr-housing-data>=0.3,<0.4"
+
+      - name: 이미 보낸 공고 목록 불러오기
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: seen.json
+          key: krhousing-seen-${{ github.run_id }}
+          restore-keys: krhousing-seen-
+
+      - name: 새 공고 보내기
+        env:
+          KR_HOUSING_SERVICE_KEY: ${{ secrets.KR_HOUSING_SERVICE_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        run: krhousing notify --seen seen.json --region 서울 --source cheongyak --source lh
+
+      - name: 보낸 공고 목록 저장
+        if: always() && hashFiles('seen.json') != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: seen.json
+          key: krhousing-seen-${{ github.run_id }}

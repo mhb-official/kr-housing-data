@@ -6,6 +6,7 @@
     krhousing competition 2027000011
     krhousing lh --month 2027-01 --type 임대 --region 경기
     krhousing onbid --region 서울 --month 2027-01 --limit 20
+    krhousing notify --seen seen.json --region 서울     # 새 공고를 텔레그램·디스코드·슬랙으로
 
 서비스 키는 ``--service-key`` 또는 환경변수 ``KR_HOUSING_SERVICE_KEY``로 넣는다.
 """
@@ -16,7 +17,8 @@ import argparse
 import dataclasses
 import sys
 from collections.abc import Sequence
-from datetime import date
+from datetime import date, timedelta
+from pathlib import Path
 from typing import Any
 
 from . import __version__
@@ -25,8 +27,11 @@ from .applyhome import ApplyhomeClient, NoticeKind, month_range
 from .cache import FileCache
 from .errors import KrHousingError
 from .lh import LhClient, NoticeType
+from .notify import NotifyError, build_messages, channels_from_env, send
 from .onbid import OnbidClient
 from .seen import SeenStore
+
+SOURCE_LABELS = {"cheongyak": "청약홈", "lh": "LH", "onbid": "온비드"}
 
 
 def _positive_int(value: str) -> int:
@@ -208,6 +213,35 @@ def build_parser() -> argparse.ArgumentParser:
             metavar="FILE",
             help="이 파일에 기록해 둔 것 말고 새로 올라온 항목만 보여 주고, 본 것으로 기록한다(알림·정기 실행용)",
         )
+
+    n = sub.add_parser(
+        "notify",
+        help="새로 올라온 공고를 텔레그램·디스코드·슬랙으로 보내기",
+        description=(
+            "새로 올라온 청약홈·LH·온비드 항목을 메시지로 보낸다. 보낼 곳은 환경변수 "
+            "TELEGRAM_BOT_TOKEN+TELEGRAM_CHAT_ID, DISCORD_WEBHOOK_URL, SLACK_WEBHOOK_URL로 정한다. "
+            "하나도 없으면 화면에 출력한다. 처음 실행하면 지금 있는 항목은 기록만 하고 시작 안내 한 건만 보낸다."
+        ),
+    )
+    n.add_argument("--seen", required=True, metavar="FILE", help="이미 보낸 항목을 기록하는 JSON 파일")
+    n.add_argument(
+        "--source",
+        action="append",
+        choices=tuple(SOURCE_LABELS),
+        help="볼 곳. 여러 번 가능(기본: cheongyak, lh)",
+    )
+    n.add_argument("--region", help="시·도(서울, 경기 …). 모든 곳에 적용")
+    n.add_argument("--days", type=_positive_int, default=7, help="청약·LH: 최근 며칠 안에 올라온 공고를 볼지(기본 7)")
+    n.add_argument("--kind", action="append", help="청약 공고 유형(apt, remainder, officetel, rental, optional)")
+    n.add_argument("--lh-type", action="append", help="LH 공고유형(분양, 임대 …)")
+    n.add_argument("--onbid-type", action="append", help="온비드 재산유형(압류재산, 국유재산 …)")
+    n.add_argument("--onbid-usage", help="온비드 용도 대분류(토지, 주거용건물 …)")
+    n.add_argument("--onbid-max-price", type=int, help="온비드 최저입찰가 상한(원)")
+    n.add_argument("--max-items", type=_positive_int, default=30, help="한 번에 자세히 보낼 최대 건수(넘으면 건수만)")
+    n.add_argument("--send-first-run", action="store_true", help="처음 실행에도 지금 있는 항목을 모두 보낸다")
+    n.add_argument("--dry-run", action="store_true", help="보내지 않고 화면에만 출력하며, 기록도 남기지 않는다")
+    n.add_argument("--service-key", help="공공데이터포털 서비스 키(환경변수 KR_HOUSING_SERVICE_KEY 권장)")
+    n.add_argument("--cache-dir", help=argparse.SUPPRESS)
     return parser
 
 
@@ -252,8 +286,91 @@ def run(args: argparse.Namespace) -> list[Any]:
         return client.bid_results(start, end, region=args.region, limit=args.limit)
 
 
+def _collect(args: argparse.Namespace) -> tuple[list[Any], list[str]]:
+    """notify가 볼 곳마다 항목을 모은다. 한 곳이 실패해도 나머지는 계속한다."""
+    options: dict[str, Any] = {"service_key": args.service_key}
+    if args.cache_dir:
+        options["cache"] = FileCache(args.cache_dir)
+    today = date.today()
+    since = today - timedelta(days=args.days)
+    items: list[Any] = []
+    errors: list[str] = []
+    for source in dict.fromkeys(args.source or ["cheongyak", "lh"]):
+        try:
+            if source == "cheongyak":
+                kinds = [NoticeKind.parse(k) for k in args.kind] if args.kind else None
+                with ApplyhomeClient(**options) as applyhome:
+                    # 모집공고일이 며칠 뒤로 잡혀 먼저 올라오는 공고도 잡도록 끝을 조금 넉넉히 둔다.
+                    items += applyhome.notices(
+                        start=since, end=today + timedelta(days=7), kinds=kinds, region=args.region
+                    )
+            elif source == "lh":
+                types = [NoticeType.parse(t) for t in args.lh_type] if args.lh_type else None
+                with LhClient(**options) as lh:
+                    items += lh.notices(since, today, types=types, region=args.region)
+            else:
+                # 새로 나온 공매 물건은 입찰이 앞으로 30일 안에 열리는 것들 사이에 있다.
+                with OnbidClient(**options) as onbid:
+                    items += onbid.items(
+                        region=args.region,
+                        property_types=args.onbid_type,
+                        bid_start=today,
+                        bid_end=today + timedelta(days=30),
+                        usage=args.onbid_usage,
+                        max_price=args.onbid_max_price,
+                        limit=500,
+                    )
+        except (KrHousingError, ValueError) as exc:
+            errors.append(f"{SOURCE_LABELS[source]}: {exc}")
+    return items, errors
+
+
+def notify(args: argparse.Namespace) -> int:
+    try:
+        first_run = not Path(args.seen).expanduser().exists()
+        store = SeenStore(args.seen)
+        channels = [] if args.dry_run else channels_from_env()
+    except (KrHousingError, ValueError, OSError) as exc:
+        print(f"오류: {exc}", file=sys.stderr)
+        return 1
+    items, errors = _collect(args)
+    for error in errors:
+        print(f"오류({error})", file=sys.stderr)
+    if errors and not items:
+        return 1
+    fresh = store.new(items)
+    skip_first = first_run and not args.send_first_run
+
+    def texts(limit: int) -> list[str]:
+        if skip_first:
+            return [
+                f"kr-housing-data 알림을 시작했습니다. 지금 올라와 있는 {len(fresh)}건은 건너뛰고, "
+                "다음 실행부터 새로 올라온 것만 보냅니다."
+            ]
+        return build_messages(fresh, limit=limit, max_items=args.max_items) if fresh else []
+
+    if not fresh and not skip_first:
+        print("새로 올라온 항목이 없습니다.")
+    try:
+        if not channels:
+            for text in texts(4000):
+                print(text, end="\n\n")
+        for channel in channels:
+            if messages := texts(channel.limit):
+                send(channel, messages)
+        if not args.dry_run:
+            store.mark(fresh)
+    except (NotifyError, OSError) as exc:
+        # 보내지 못했으면 기록하지 않는다. 다음 실행에서 다시 보낸다.
+        print(f"오류: {exc}", file=sys.stderr)
+        return 1
+    return 1 if errors else 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.command == "notify":
+        return notify(args)
     try:
         results = run(args)
         if getattr(args, "only_new", None):

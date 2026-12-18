@@ -15,6 +15,7 @@ It wraps the read-only Open APIs on Korea's public data portal (data.go.kr), nee
   special-supply applications, winners' points (가점: lowest, highest, average), monthly winner statistics
 - **LH / 한국토지주택공사 (Korea Land & Housing Corp.)**: sale and rental notices, attachments, application windows
 - **Onbid / 온비드 (KAMCO, Korea Asset Management Corp.)**: real-estate public-auction listings, item details, bid results
+- **New-notice alerts** to Telegram, Discord or Slack, with a ready-made GitHub Actions workflow (no server needed)
 - **MCP server** for AI tools such as Claude and Codex
 
 ## What it normalizes
@@ -113,6 +114,16 @@ seen = SeenStore("~/.krhousing/seen.json")
 with ApplyhomeClient() as client:
     for notice in seen.filter_new(client.notices(month="2027-01", region="서울")):
         print(notice.name)   # only notices not seen before
+```
+
+**Alerts.** `krhousing notify` sends newly posted notices to Telegram (`TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID`),
+Discord (`DISCORD_WEBHOOK_URL`) or Slack (`SLACK_WEBHOOK_URL`); with none set it prints to stdout. The first run only
+records what is already listed and sends a one-line "started" message. To run it twice a day without a server, copy
+[`examples/github-actions/krhousing-alert.yml`](examples/github-actions/krhousing-alert.yml) into your own repository's
+`.github/workflows/`, add the secrets above plus `KR_HOUSING_SERVICE_KEY`, and run it once from the Actions tab.
+
+```bash
+krhousing notify --seen alert.json --region 서울 --source cheongyak --source lh --dry-run
 ```
 
 ## MCP server
