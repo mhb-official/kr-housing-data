@@ -15,6 +15,10 @@
 - `examples/github-actions/krhousing-alert.yml`: 서버 없이 GitHub Actions로 하루 두 번 알림을 보내는 워크플로 템플릿. 보낸 목록은 Actions 캐시에 둡니다.
 - 파이썬에서 쓸 수 있는 `kr_housing_data.notify` 모듈(`format_item`, `build_messages`, `channels_from_env`, `send`).
 
+### 고침
+- 청약홈·LH가 주소와 이름에 담아 주는 `&amp;` 같은 HTML 표기를 풉니다. 전에는 `notice_url`·`detail_url`에 `&amp;`가 그대로 남아 링크가 어긋날 수 있었습니다.
+- 온비드 실패 응답에 `header` 결과 코드가 없으면 오류 문구가 비어 있던 것을 고쳤습니다. 응답 안의 결과 코드·문구를 찾아 적고, 못 찾으면 받은 칸 이름을 적습니다.
+
 ## [0.2.1] - 2026-12-17
 
 ### 고침

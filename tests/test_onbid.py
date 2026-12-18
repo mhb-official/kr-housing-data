@@ -148,3 +148,23 @@ def test_key_error_body_is_not_cached(make_http):
         client.items(limit=1)
     assert len(client.items(limit=1)) == 1
     assert len(server.requests) == 2
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ({"resultCode": "99", "resultMsg": "UNKNOWN_ERROR"}, "99 UNKNOWN_ERROR"),
+        ({"response": {"header": {}, "error": {"errCode": "10", "errMsg": "INVALID PARAM"}}}, "10 INVALID PARAM"),
+        ({"response": {"header": {}, "body": {}}}, "받은 칸: body, header"),
+    ],
+)
+def test_error_without_header_code_still_says_why(make_http, body, expected):
+    http, _ = make_http(lambda _r: httpx.Response(200, json=body))
+    with pytest.raises(ApiError) as info:
+        OnbidClient(http=http).items(limit=1)
+    assert expected in str(info.value)
+
+
+def test_top_level_no_data_code_is_empty(make_http):
+    http, _ = make_http(lambda _r: httpx.Response(200, json={"resultCode": "03", "resultMsg": "NODATA_ERROR"}))
+    assert OnbidClient(http=http).items(limit=1) == []

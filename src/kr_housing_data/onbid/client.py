@@ -58,6 +58,28 @@ def _sido_full_name(region: str) -> str:
     return ONBID_SIDO_NAMES.get(sido) or SIDO_ALIASES[sido][0]
 
 
+def _status_anywhere(body: dict[str, Any]) -> tuple[str, str]:
+    """``header``가 없거나 비어 있는 실패 응답에서 결과 코드·문구를 찾는다. 못 찾으면 응답의 칸 이름을 알려 준다."""
+    code = message = ""
+    stack: list[tuple[Any, int]] = [(body, 0)]
+    while stack and not (code and message):
+        node, depth = stack.pop()
+        if not isinstance(node, dict) or depth > 3:
+            continue
+        for key, value in node.items():
+            if isinstance(value, (dict, list)):
+                stack += [(v, depth + 1) for v in (value if isinstance(value, list) else [value])]
+                continue
+            name = str(key).lower()
+            if not code and name.endswith(("resultcode", "reasoncode", "errcode", "code")):
+                code = p.text(value)[:40]
+            elif not message and name.endswith(("resultmsg", "msg", "message", "errmsg")):
+                message = p.text(value)[:160]
+    if not code and not message:
+        message = "응답에 결과 코드가 없습니다. 받은 칸: " + ", ".join(sorted(map(str, body)))[:160]
+    return code, message
+
+
 def _unwrap(body: Any, operation: str) -> tuple[list[dict[str, Any]], int | None]:
     """응답에서 (행 목록, 전체 건수)를 꺼낸다. JSON은 바로, XML은 ``response`` 아래에 있다."""
     if isinstance(body, dict) and "response" in body and "header" not in body:
@@ -70,6 +92,10 @@ def _unwrap(body: Any, operation: str) -> tuple[list[dict[str, Any]], int | None
         return [], 0
     if code != _OK:
         message = p.text(header.get("resultMsg"))
+        if not code and not message:
+            code, message = _status_anywhere(body)
+            if code == _NO_DATA:
+                return [], 0
         if code in _KEY_CODES:
             raise ServiceKeyError(f"온비드가 서비스 키를 거부했습니다({code} {message}).")
         if code in _LIMIT_CODES:

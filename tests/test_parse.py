@@ -62,3 +62,12 @@ def test_date_edge_cases():
     assert to_datetime("2026.9.5 9:30") == datetime(2026, 9, 5, 9, 30)
     assert to_datetime("202611201000") == datetime(2026, 11, 20, 10, 0)
     assert to_datetime("2026-11-20") == datetime(2026, 11, 20)
+
+
+def test_text_unescapes_html_entities():
+    from kr_housing_data import _parse as p
+
+    url = "https://example.invalid/a.do?houseManageNo=1&amp;pblancNo=2"
+    assert p.text(f" {url} ") == "https://example.invalid/a.do?houseManageNo=1&pblancNo=2"
+    assert p.text("A&amp;B 아파트") == "A&B 아파트"
+    assert p.text("R&D") == "R&D"
