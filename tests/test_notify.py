@@ -309,3 +309,21 @@ def test_all_sources_failing_exits_1(clients, outbox, tmp_path):
         clients["install"](name, lambda _r: httpx.Response(500, text="down"))
     assert cli.main(["notify", "--seen", str(tmp_path / "s.json")]) == 1
     assert outbox == []
+
+
+def test_mixed_sources_are_grouped_and_picked_fairly(make_http):
+    http, _ = make_http(lh_routes)
+    lh = LhClient(http=http).notices(date(2027, 1, 1), date(2027, 1, 31))[:1]
+    http, _ = make_http(lambda _r: httpx.Response(200, json=load("onbid_list.json")))
+    onbid = OnbidClient(http=http).items(limit=1) * 40
+    items = onbid + lh + notices(make_http)[:1]  # 공매가 앞에 몰려 있어도
+    text = "\n".join(build_messages(items, limit=4000, max_items=6))
+    assert text.startswith(f"새로 올라온 공고 {len(items)}건 (청약 1 · LH 1 · 공매 40)")
+    assert text.index("[청약]") < text.index("[LH ") < text.index("[공매]")
+    assert text.count("[공매]") == 4 and "… 공매 외 36건" in text
+
+
+def test_onbid_over_limit_is_reported(clients, outbox, monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(cli, "ONBID_NOTIFY_LIMIT", 0)
+    cli.main(["notify", "--seen", str(tmp_path / "s.json"), "--source", "onbid", "--dry-run", "--send-first-run"])
+    assert "앞 0건만 봤습니다" in capsys.readouterr().err

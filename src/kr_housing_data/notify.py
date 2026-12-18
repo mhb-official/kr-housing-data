@@ -97,15 +97,58 @@ def format_item(item: Any) -> str:
     raise TypeError(f"알림 메시지로 만들 수 없는 항목입니다: {type(item).__name__}")
 
 
+SOURCE_ORDER = ("청약", "LH", "공매")
+
+
+def source_of(item: Any) -> str:
+    """항목이 어디서 왔는지: ``"청약"``, ``"LH"``, ``"공매"``."""
+    if hasattr(item, "house_manage_no") and hasattr(item, "reception_start"):
+        return "청약"
+    if hasattr(item, "pan_id"):
+        return "LH"
+    if hasattr(item, "cltr_mng_no"):
+        return "공매"
+    raise TypeError(f"알림 메시지로 만들 수 없는 항목입니다: {type(item).__name__}")
+
+
+def _pick(groups: dict[str, list[Any]], max_items: int) -> dict[str, list[Any]]:
+    """곳마다 돌아가며 하나씩 골라 ``max_items``를 채운다. 한 곳이 많아도 다른 곳이 묻히지 않는다."""
+    picked: dict[str, list[Any]] = {name: [] for name in groups}
+    total = 0
+    depth = 0
+    while total < max_items and any(len(items) > depth for items in groups.values()):
+        for name, items in groups.items():
+            if depth < len(items) and total < max_items:
+                picked[name].append(items[depth])
+                total += 1
+        depth += 1
+    return picked
+
+
 def build_messages(
     items: Sequence[Any], *, limit: int, max_items: int = 30, title: str = "새로 올라온 공고"
 ) -> list[str]:
-    """항목들을 ``limit`` 글자를 넘지 않는 메시지 여러 개로 나눈다. ``max_items``를 넘는 것은 건수만 적는다."""
-    blocks = [format_item(item) for item in items[:max_items]]
-    if len(items) > max_items:
-        blocks.append(f"… 외 {len(items) - max_items}건")
+    """항목들을 ``limit`` 글자를 넘지 않는 메시지 여러 개로 나눈다.
+
+    청약·LH·공매 순서로 묶고, 첫 줄에 곳별 건수를 적는다. ``max_items``를 넘으면 곳마다 고르게 골라 자세히 적고,
+    나머지는 곳별 건수만 적는다.
+    """
+    groups: dict[str, list[Any]] = {}
+    for name in SOURCE_ORDER:
+        members = [item for item in items if source_of(item) == name]
+        if members:
+            groups[name] = members
+    picked = _pick(groups, max_items)
+    header = f"{title} {len(items)}건"
+    if len(groups) > 1:
+        header += " (" + " · ".join(f"{name} {len(members)}" for name, members in groups.items()) + ")"
+    blocks: list[str] = []
+    for name, members in groups.items():
+        blocks += [format_item(item) for item in picked[name]]
+        if len(members) > len(picked[name]):
+            blocks.append(f"… {name} 외 {len(members) - len(picked[name])}건")
     messages: list[str] = []
-    current = f"{title} {len(items)}건"
+    current = header
     for block in blocks:
         if len(block) + 2 > limit:
             block = block[: limit - 3] + "…"

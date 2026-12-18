@@ -32,6 +32,7 @@ from .onbid import OnbidClient
 from .seen import SeenStore
 
 SOURCE_LABELS = {"cheongyak": "청약홈", "lh": "LH", "onbid": "온비드"}
+ONBID_NOTIFY_LIMIT = 500
 
 
 def _positive_int(value: str) -> int:
@@ -311,15 +312,23 @@ def _collect(args: argparse.Namespace) -> tuple[list[Any], list[str]]:
             else:
                 # 새로 나온 공매 물건은 입찰이 앞으로 30일 안에 열리는 것들 사이에 있다.
                 with OnbidClient(**options) as onbid:
-                    items += onbid.items(
+                    found = onbid.items(
                         region=args.region,
                         property_types=args.onbid_type,
                         bid_start=today,
                         bid_end=today + timedelta(days=30),
                         usage=args.onbid_usage,
                         max_price=args.onbid_max_price,
-                        limit=500,
+                        limit=ONBID_NOTIFY_LIMIT + 1,
                     )
+                if len(found) > ONBID_NOTIFY_LIMIT:
+                    found = found[:ONBID_NOTIFY_LIMIT]
+                    print(
+                        f"알림: 온비드 물건이 {ONBID_NOTIFY_LIMIT}건을 넘어 앞 {ONBID_NOTIFY_LIMIT}건만 봤습니다. "
+                        "--region, --onbid-usage, --onbid-max-price로 조건을 좁혀 주세요.",
+                        file=sys.stderr,
+                    )
+                items += found
         except (KrHousingError, ValueError) as exc:
             errors.append(f"{SOURCE_LABELS[source]}: {exc}")
     return items, errors
