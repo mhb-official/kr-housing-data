@@ -179,7 +179,7 @@ See [examples/with_publicdatareader.py](examples/with_publicdatareader.py) for u
 
 ## Status
 
-The current release is 0.3.0; the API may change before 1.0 (see [CHANGELOG](CHANGELOG.md)).
+The current release is 0.3.1; the API may change before 1.0 (see [CHANGELOG](CHANGELOG.md)).
 On 2026-12-15 each data.go.kr service was called against the live APIs ([scripts/live_check.py](scripts/live_check.py)).
 Verified: Applyhome notices, unit types, competition, special supply, winning scores, monthly score statistics
 (`score_stats`); LH notices and details; Onbid items (including the province filter), details and bid results.

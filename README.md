@@ -316,7 +316,7 @@ env = { KR_HOUSING_SERVICE_KEY = "발급받은 키" }
 
 ## 개발 상태
 
-현재 버전은 0.3.0입니다. 공개 API(클래스·메서드 이름)는 1.0 전까지 바뀔 수 있고, 바뀌면 [CHANGELOG](CHANGELOG.md)에 적습니다.
+현재 버전은 0.3.1입니다. 공개 API(클래스·메서드 이름)는 1.0 전까지 바뀔 수 있고, 바뀌면 [CHANGELOG](CHANGELOG.md)에 적습니다.
 
 2026-12-15에 실제 API로 서비스마다 한 번씩 불러 확인했습니다([scripts/live_check.py](scripts/live_check.py)).
 

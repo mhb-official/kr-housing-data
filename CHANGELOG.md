@@ -5,6 +5,8 @@
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-19
+
 ### 고침
 - `krhousing notify`: 디스코드·슬랙에서 공고 링크마다 미리보기 카드가 붙던 것을 끕니다(LH 링크는 모두 같은 "LH청약플러스" 카드라 화면만 차지했습니다).
 - 처음 실행에서 건너뛴 공고가 없으면 "0건은 건너뛰고"를 빼고 알립니다.
@@ -93,7 +95,8 @@
 - 2026-12-14 실제 API로 서비스마다 한 번씩 불러 확인했습니다. 청약홈 월별 통계(`score_stats`, `age_stats`)만 아직 실제 응답으로 확인하지 못했습니다.
 - `apis.data.go.kr`의 키 오류는 JSON·HTTP 403으로 오며 `errMsg`에 영어 코드, `returnAuthMsg`에 한글 문구가 담깁니다. 둘 다 `ServiceKeyError`로 바꿉니다.
 
-[Unreleased]: https://github.com/mhb-official/kr-housing-data/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/mhb-official/kr-housing-data/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/mhb-official/kr-housing-data/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/mhb-official/kr-housing-data/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/mhb-official/kr-housing-data/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/mhb-official/kr-housing-data/compare/v0.1.1...v0.2.0
