@@ -173,8 +173,12 @@ def test_send_payloads():
     assert len(calls) == 4
     assert calls[0].url.path == f"/bot{SECRET_TOKEN}/sendMessage"
     assert json.loads(calls[0].content) == {"chat_id": "42", "text": "a", "disable_web_page_preview": True}
-    assert json.loads(calls[2].content)["allowed_mentions"] == {"parse": []}
-    assert json.loads(calls[3].content)["text"] == "&lt;!channel&gt; A&amp;B"
+    discord = json.loads(calls[2].content)
+    assert discord["allowed_mentions"] == {"parse": []}
+    assert discord["flags"] == 4  # 링크 미리보기 카드 끄기
+    slack = json.loads(calls[3].content)
+    assert slack["text"] == "&lt;!channel&gt; A&amp;B"
+    assert slack["unfurl_links"] is False and slack["unfurl_media"] is False
 
 
 @pytest.mark.parametrize(
@@ -226,6 +230,13 @@ def test_first_run_sends_only_a_start_notice(clients, outbox, tmp_path, capsys):
     assert cli.main(["notify", "--seen", str(seen)]) == 0
     assert len(outbox) == 1
     assert "새로 올라온 항목이 없습니다" in capsys.readouterr().out
+
+
+def test_first_run_with_nothing_posted_skips_the_count(clients, outbox, tmp_path):
+    clients["install"]("OnbidClient", lambda _r: httpx.Response(200, json={"resultCode": "03", "resultMsg": "NODATA"}))
+    assert cli.main(["notify", "--seen", str(tmp_path / "seen.json"), "--source", "onbid"]) == 0
+    message = outbox[0][1][0]
+    assert "알림을 시작했습니다" in message and "0건" not in message and "건너뛰고" not in message
 
 
 def test_new_items_are_sent_then_remembered(clients, outbox, tmp_path):

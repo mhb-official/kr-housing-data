@@ -356,10 +356,8 @@ def notify(args: argparse.Namespace) -> int:
 
     def texts(limit: int) -> list[str]:
         if skip_first:
-            return [
-                f"kr-housing-data 알림을 시작했습니다. 지금 올라와 있는 {len(fresh)}건은 건너뛰고, "
-                "다음 실행부터 새로 올라온 것만 보냅니다."
-            ]
+            skipped = f"지금 올라와 있는 {len(fresh)}건은 건너뛰고, " if fresh else ""
+            return [f"kr-housing-data 알림을 시작했습니다. {skipped}다음 실행부터 새로 올라온 것만 보냅니다."]
         return build_messages(fresh, limit=limit, max_items=args.max_items) if fresh else []
 
     if not fresh and not skip_first:

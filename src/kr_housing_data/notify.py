@@ -185,13 +185,16 @@ class Telegram(Channel):
         return url, {"chat_id": self.chat_id, "text": text, "disable_web_page_preview": True}
 
 
+SUPPRESS_EMBEDS = 1 << 2  # 디스코드 메시지 플래그: 링크 미리보기 카드를 붙이지 않는다
+
+
 @dataclass
 class Discord(Channel):
     webhook_url: str = ""
 
     def payload(self, text: str) -> tuple[str, dict[str, Any]]:
         # 공고명에 @everyone 같은 글자가 있어도 아무도 부르지 않게 막는다.
-        return self.webhook_url, {"content": text, "allowed_mentions": {"parse": []}}
+        return self.webhook_url, {"content": text, "allowed_mentions": {"parse": []}, "flags": SUPPRESS_EMBEDS}
 
 
 @dataclass
@@ -201,7 +204,7 @@ class Slack(Channel):
     def payload(self, text: str) -> tuple[str, dict[str, Any]]:
         # 슬랙은 <, >, &를 서식으로 읽는다(<!channel> 등). 글자 그대로 보이게 바꾼다.
         escaped = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-        return self.webhook_url, {"text": escaped}
+        return self.webhook_url, {"text": escaped, "unfurl_links": False, "unfurl_media": False}
 
 
 def channels_from_env(env: Mapping[str, str] | None = None) -> list[Channel]:
