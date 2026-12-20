@@ -38,7 +38,7 @@ concurrency:
 jobs:
   notify:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -61,7 +61,12 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
-        run: krhousing notify --seen seen.json --region 서울 --source cheongyak --source lh
+        # 공공 API가 잠깐 막히는 일이 있어, 실패하면 5분 뒤 한 번 더 한다. 이미 보낸 공고는 다시 보내지 않는다.
+        run: |
+          send_new() {
+            krhousing notify --seen seen.json --region 서울 --source cheongyak --source lh
+          }
+          send_new || { echo "실패해서 5분 뒤 한 번 더 시도합니다."; sleep 300; send_new; }
 
       - name: 보낸 공고 목록 저장
         if: always() && hashFiles('seen.json') != ''
