@@ -127,3 +127,34 @@ def test_onbid_truncation_is_reported(server):
     assert data["count"] == 1
     assert data["truncated"] is True
     assert data["total"] is None
+
+
+def test_calculate_cheongyak_score_without_a_notice(server):
+    args = {"dependents": 2, "account_since": "2014-06-10", "birth_date": "1990-05-01", "married_on": "2019-03-02"}
+    data = payload(call(server, "calculate_cheongyak_score", {**args, "on": "2026-12-22"}))
+    assert data["score"]["total"] == 16 + 15 + 14 and data["max_score"] == 84 and "comparison" not in data
+
+
+def test_calculate_cheongyak_score_compares_with_winners(make_http):
+    from .test_score import winners_route
+
+    server = build_server(applyhome=lambda: ApplyhomeClient(http=make_http(winners_route)[0]))
+    args = {"dependents": 3, "account_months": 130, "homeless_months": 100, "house_manage_no": "2027000011"}
+    data = payload(call(server, "calculate_cheongyak_score", args))
+    assert data["score"]["total"] == 50
+    assert [row["position"] for row in data["comparison"]["items"]] == ["최저 미만", "최저 이상"]
+
+
+@pytest.mark.parametrize(
+    ("args", "match"),
+    [
+        ({"dependents": 1, "homeless_months": 5}, "account_months 또는 account_since"),
+        ({"dependents": 1, "account_months": 5}, "homeless_months 또는 birth_date"),
+        ({"dependents": 1, "account_months": 5, "homeless_months": 5, "birth_date": "1990-01-01"}, "하나만"),
+        ({"dependents": -1, "account_months": 5, "homeless_months": 5}, "0명 이상"),
+        ({"dependents": 1, "account_since": "2020-13-01", "homeless_months": 5}, ""),
+    ],
+)
+def test_calculate_cheongyak_score_bad_input(server, args, match):
+    result = call(server, "calculate_cheongyak_score", args)
+    assert result.is_error and match in result.content[0].text

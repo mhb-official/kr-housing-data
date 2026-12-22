@@ -5,6 +5,10 @@
 
 ## [Unreleased]
 
+### 추가
+- 청약 가점 계산: `calculate_score`, `homeless_months`, `compare_with_winners`. 「주택공급에 관한 규칙」 별표 1(2024. 12. 18. 개정)의 점수표로 무주택기간·부양가족·청약통장 가입기간(배우자 50%, 최대 3점 합산) 가점을 계산하고, 공고의 주택형별 과거 당첨 가점과 비교합니다.
+- `krhousing score` 명령과 MCP 도구 `calculate_cheongyak_score`.
+
 ### 고침
 - GitHub Actions 알림 예제: 공공 API가 잠깐 막혀 실패하면 5분 뒤 한 번 더 시도합니다.
 

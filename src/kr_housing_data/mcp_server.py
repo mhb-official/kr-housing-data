@@ -31,6 +31,8 @@ from .errors import KrHousingError, ServiceKeyError
 from .export import to_records
 from .lh import LhClient, NoticeType
 from .onbid import OnbidClient
+from .score import calculate_score, compare_with_winners, months_between
+from .score import homeless_months as count_homeless_months
 
 KEY_HELP = (
     "공공데이터포털 서비스 키가 없습니다. https://www.data.go.kr 에서 회원가입 후 쓸 서비스마다 "
@@ -42,7 +44,8 @@ INSTRUCTIONS = (
     "한국 공공 주택 데이터 조회 도구입니다. 청약홈(분양 공고·경쟁률·당첨 가점), LH(분양·임대 공고), "
     "온비드(부동산 공매 물건·입찰 결과)를 다룹니다. 금액은 원, 면적은 ㎡, 날짜는 YYYY-MM-DD, 월은 YYYY-MM입니다. "
     '시·도는 서울·경기 같은 짧은 이름이며, 광주·전남은 "광주·전남" 하나로 묶여 나옵니다. '
-    "청약 공고를 찾은 뒤 house_manage_no로 주택형·경쟁률·당첨 가점을 더 물어볼 수 있습니다."
+    "청약 공고를 찾은 뒤 house_manage_no로 주택형·경쟁률·당첨 가점을 더 물어볼 수 있습니다. "
+    "calculate_cheongyak_score로 사용자의 청약 가점을 계산하고 공고의 과거 당첨 가점과 비교할 수 있습니다."
 )
 READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True)
 DEFAULT_LIMIT = 100
@@ -163,6 +166,73 @@ def build_server(
             ApplyhomeClient,
             lambda c: c.score_stats(start_month=start_month, end_month=end_month, region=region),
         )
+
+    @server.tool(annotations=READ_ONLY)
+    def calculate_cheongyak_score(
+        dependents: int,
+        account_months: int | None = None,
+        account_since: str | None = None,
+        homeless_months: int | None = None,
+        birth_date: str | None = None,
+        married_on: str | None = None,
+        homeless_since: str | None = None,
+        spouse_account_months: int | None = None,
+        spouse_account_since: str | None = None,
+        on: str | None = None,
+        house_manage_no: str | None = None,
+        residence: str | None = None,
+    ) -> dict[str, Any]:
+        """민영주택 청약 가점(84점 만점)을 계산하고, house_manage_no를 주면 그 공고의 주택형별 당첨 가점과 비교합니다.
+
+        dependents: 부양가족 수(본인 제외). 청약통장은 account_months(개월) 또는 account_since(최초 가입일) 중 하나.
+        무주택기간은 homeless_months(개월) 또는 birth_date(생년월일)로 줍니다. birth_date를 주면 30세가 된 날
+        (30세 전에 혼인했으면 married_on 혼인신고일)부터 세고, 주택을 가졌던 적이 있으면 homeless_since(마지막으로
+        무주택자가 된 날)부터 셉니다. 배우자 통장은 spouse_account_months 또는 spouse_account_since(50%를 최대 3점으로
+        더함). on: 기준일(입주자모집공고일, 비우면 오늘). 날짜는 YYYY-MM-DD.
+        house_manage_no: 비교할 청약 공고. residence: 해당지역, 기타경기, 기타지역 중 하나.
+        결과는 참고용입니다. 주택을 가진 세대는 가점제 대상이 아니며, 부양가족 인정 요건 등은
+        모집공고문으로 확인해야 합니다.
+        """
+        try:
+            base = date.fromisoformat(on) if on else date.today()
+
+            def months(count: int | None, since: str | None, name: str) -> int | None:
+                if count is not None and since is not None:
+                    raise ValueError(f"{name}_months와 {name}_since 중 하나만 주세요.")
+                return months_between(date.fromisoformat(since), base) if since is not None else count
+
+            own = months(account_months, account_since, "account")
+            if own is None:
+                raise ValueError("account_months 또는 account_since를 주세요.")
+            if homeless_months is not None and birth_date is not None:
+                raise ValueError("homeless_months와 birth_date 중 하나만 주세요.")
+            if birth_date is not None:
+                homeless = count_homeless_months(
+                    birth=date.fromisoformat(birth_date),
+                    on=base,
+                    married_on=date.fromisoformat(married_on) if married_on else None,
+                    homeless_since=date.fromisoformat(homeless_since) if homeless_since else None,
+                )
+            elif homeless_months is not None:
+                homeless = homeless_months
+            else:
+                raise ValueError("homeless_months 또는 birth_date를 주세요.")
+            result = calculate_score(
+                dependents=dependents,
+                account_months=own,
+                homeless_months=homeless,
+                spouse_account_months=months(spouse_account_months, spouse_account_since, "spouse_account") or 0,
+            )
+        except ValueError as exc:
+            raise ToolError(str(exc)) from None
+        answer: dict[str, Any] = {"score": plain(result), "max_score": 84}
+        if house_manage_no:
+            answer["comparison"] = use(
+                applyhome,
+                ApplyhomeClient,
+                lambda c: compare_with_winners(result, c.winning_scores(house_manage_no, residence=residence)),
+            )
+        return answer
 
     @server.tool(annotations=READ_ONLY)
     def search_lh_notices(

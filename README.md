@@ -13,6 +13,7 @@
 - **청약홈(한국부동산원)**: 분양 공고, 주택형별 분양가, 경쟁률, 특별공급 신청 현황, 당첨 가점, 월별 당첨자 통계
 - **LH(한국토지주택공사)**: 분양·임대 공고 목록, 첨부 공고문, 청약 접수 기간
 - **온비드(한국자산관리공사)**: 부동산 공매 물건, 물건 상세, 입찰 결과(낙찰가·낙찰가율)
+- **청약 가점 계산**: 무주택기간·부양가족·통장 가입기간으로 84점 만점 가점을 계산하고, 공고의 과거 당첨 가점과 비교
 - **새 공고 알림**: 새로 올라온 청약·LH·공매 공고를 텔레그램·디스코드·슬랙으로. GitHub Actions 템플릿을 넣으면 서버 없이 돌아갑니다
 - **MCP 서버**: Claude·Codex 같은 AI 도구에서 위 데이터를 바로 조회
 
@@ -102,6 +103,30 @@ with ApplyhomeClient() as client:
 공고 유형(`kinds`): `apt`(APT), `remainder`(무순위·잔여세대·계약취소 재공급), `officetel`(오피스텔·도시형),
 `rental`(공공지원 민간임대), `optional`(임의공급). 한글 별칭(`"무순위"`, `"오피스텔"` 등)도 받습니다.
 
+### 청약 가점 계산
+
+```python
+from datetime import date
+from kr_housing_data import ApplyhomeClient, calculate_score, compare_with_winners, homeless_months
+
+on = date(2027, 1, 8)  # 입주자모집공고일
+score = calculate_score(
+    dependents=2,                       # 부양가족 수(본인 제외)
+    account_months=150,                 # 청약통장 가입기간(개월)
+    homeless_months=homeless_months(birth=date(1990, 5, 1), married_on=date(2019, 3, 2), on=on),
+    spouse_account_months=50,           # 배우자 통장(50%를 최대 3점으로 더함)
+)
+print(score.total, score.homeless_points, score.dependents_points, score.account_points)   # 48 16 15 17
+
+with ApplyhomeClient() as client:       # 지난 공고의 주택형별 당첨 가점과 비교
+    for row in compare_with_winners(score, client.winning_scores("2027000011", residence="해당지역")):
+        print(row.house_type, row.lowest, row.average, row.margin, row.position)   # 위치: 최저 미만·최저 이상 …
+```
+
+점수표는 「주택공급에 관한 규칙」 별표 1(2024. 12. 18. 개정)을 따릅니다. 무주택기간은 30세가 된 날(그 전에 혼인했으면
+혼인신고일, 집을 팔았으면 마지막으로 무주택자가 된 날)부터 세고, 30세 전 미혼이면 0점입니다. 부양가족 인정 요건,
+미성년 기간 가입 인정 한도, 소형·저가주택 예외는 계산하지 않으니 **참고용**으로 쓰고 신청 전에는 청약홈과 모집공고문으로 확인하세요.
+
 ### LH
 
 ```python
@@ -162,6 +187,8 @@ krhousing cheongyak --month 2027-01 --kind apt --kind remainder --by reception -
 krhousing types 2027000011
 krhousing competition 2027000011
 krhousing scores 2027000011 --residence 해당지역
+krhousing score --birth 1990-05-01 --married 2019-03-02 --dependents 2 --account-since 2014-06-10
+krhousing score --homeless-months 100 --dependents 3 --account-months 130 --house 2027000011 --residence 해당지역
 krhousing lh --month 2027-01 --type 임대 --region 경기
 krhousing onbid --region 서울 --month 2027-01 --type 압류재산 --limit 20
 krhousing onbid-results --month 2027-01 --region 서울 --format json
@@ -249,6 +276,7 @@ krhousing-mcp   # stdio로 실행
 | `get_special_supply` | 특별공급 유형별 신청 건수 |
 | `get_winners` | 주택형별 당첨 가점(최저·최고·평균) |
 | `get_winner_stats` | 월별·지역별 당첨 가점 통계 |
+| `calculate_cheongyak_score` | 내 청약 가점 계산, 공고의 당첨 가점과 비교 |
 | `search_lh_notices` | LH 분양·임대 공고 찾기 |
 | `search_onbid` | 온비드 공매 물건 찾기 |
 | `get_onbid_item` | 공매 물건 상세 |

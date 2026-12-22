@@ -7,6 +7,7 @@
     krhousing lh --month 2027-01 --type 임대 --region 경기
     krhousing onbid --region 서울 --month 2027-01 --limit 20
     krhousing notify --seen seen.json --region 서울     # 새 공고를 텔레그램·디스코드·슬랙으로
+    krhousing score --birth 1990-05-01 --married 2019-03-02 --dependents 2 --account-since 2014-06-10
 
 서비스 키는 ``--service-key`` 또는 환경변수 ``KR_HOUSING_SERVICE_KEY``로 넣는다.
 """
@@ -15,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import json
 import sys
 from collections.abc import Sequence
 from datetime import date, timedelta
@@ -22,13 +24,14 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__
-from ._output import render
+from ._output import plain, render
 from .applyhome import ApplyhomeClient, NoticeKind, month_range
 from .cache import FileCache
 from .errors import KrHousingError
 from .lh import LhClient, NoticeType
 from .notify import NotifyError, build_messages, channels_from_env, send
 from .onbid import OnbidClient
+from .score import calculate_score, compare_with_winners, homeless_months, months_between
 from .seen import SeenStore
 
 SOURCE_LABELS = {"cheongyak": "청약홈", "lh": "LH", "onbid": "온비드"}
@@ -245,6 +248,25 @@ def build_parser() -> argparse.ArgumentParser:
     n.add_argument("--dry-run", action="store_true", help="보내지 않고 화면에만 출력하며, 기록도 남기지 않는다")
     n.add_argument("--service-key", help="공공데이터포털 서비스 키(환경변수 KR_HOUSING_SERVICE_KEY 권장)")
     n.add_argument("--cache-dir", help=argparse.SUPPRESS)
+
+    g = sub.add_parser(
+        "score",
+        parents=[common],
+        help="청약 가점 계산(84점 만점), 공고의 과거 당첨 가점과 비교",
+        description="민영주택 가점제 점수를 계산합니다. 참고용이니 신청 전에 청약홈·모집공고문으로 확인하세요.",
+    )
+    g.add_argument("--dependents", type=int, required=True, help="부양가족 수(본인 제외)")
+    g.add_argument("--homeless-months", type=int, help="무주택기간(개월). 아니면 --birth로 계산")
+    g.add_argument("--birth", type=_date, help="생년월일. 무주택기간을 30세(또는 그 전 혼인신고일)부터 센다")
+    g.add_argument("--married", type=_date, help="혼인신고일")
+    g.add_argument("--homeless-since", type=_date, help="주택을 가졌던 적이 있으면 마지막으로 무주택자가 된 날")
+    g.add_argument("--account-months", type=int, help="청약통장 가입기간(개월)")
+    g.add_argument("--account-since", type=_date, help="청약통장 최초 가입일")
+    g.add_argument("--spouse-account-months", type=int, help="배우자 청약통장 가입기간(개월)")
+    g.add_argument("--spouse-account-since", type=_date, help="배우자 청약통장 최초 가입일")
+    g.add_argument("--on", type=_date, help="기준일(입주자모집공고일). 기본은 오늘")
+    g.add_argument("--house", metavar="HOUSE_MANAGE_NO", help="이 공고의 주택형별 당첨 가점과 비교(서비스 키 필요)")
+    g.add_argument("--residence", choices=("해당지역", "기타경기", "기타지역"), help="비교할 거주지역")
     return parser
 
 
@@ -378,10 +400,99 @@ def notify(args: argparse.Namespace) -> int:
     return 1 if errors else 0
 
 
+SCORE_COLUMNS = [("item", "항목"), ("value", "입력"), ("points", "점수"), ("max", "상한")]
+COMPARE_COLUMNS = [
+    ("house_type", "주택형"),
+    ("residence", "거주지역"),
+    ("my_score", "내 가점"),
+    ("lowest", "최저"),
+    ("average", "평균"),
+    ("highest", "최고"),
+    ("margin", "최저와 차이"),
+    ("position", "위치"),
+]
+
+
+def _months(months: int | None, since: date | None, on: date, name: str, *, required: bool) -> int:
+    if months is not None and since is not None:
+        raise ValueError(f"--{name}-months와 --{name}-since 중 하나만 주세요.")
+    if since is not None:
+        return months_between(since, on)
+    if months is None:
+        if required:
+            raise ValueError(f"--{name}-months 또는 --{name}-since를 주세요.")
+        return 0
+    return months
+
+
+def score(args: argparse.Namespace) -> int:
+    try:
+        on = args.on or date.today()
+        if args.homeless_months is not None and args.birth is not None:
+            raise ValueError("--homeless-months와 --birth 중 하나만 주세요.")
+        if args.homeless_months is not None:
+            homeless: int | None = args.homeless_months
+        elif args.birth is not None:
+            homeless = homeless_months(
+                birth=args.birth, on=on, married_on=args.married, homeless_since=args.homeless_since
+            )
+        else:
+            raise ValueError("--homeless-months 또는 --birth를 주세요.")
+        result = calculate_score(
+            dependents=args.dependents,
+            account_months=_months(args.account_months, args.account_since, on, "account", required=True),
+            homeless_months=homeless,
+            spouse_account_months=_months(
+                args.spouse_account_months, args.spouse_account_since, on, "spouse-account", required=False
+            ),
+        )
+        comparisons = []
+        if args.house:
+            options: dict[str, Any] = {"service_key": args.service_key}
+            if args.cache_dir:
+                options["cache"] = FileCache(args.cache_dir)
+            with ApplyhomeClient(**options) as client:
+                winners = client.winning_scores(args.house, residence=args.residence)
+            comparisons = compare_with_winners(result, winners)
+    except (KrHousingError, ValueError, OSError) as exc:
+        print(f"오류: {exc}", file=sys.stderr)
+        return 1
+    if args.format == "json":
+        print(json.dumps(plain({"score": result, "comparison": comparisons}), ensure_ascii=False, indent=2))
+        return 0
+
+    def ym(months: int | None) -> str:
+        return "시작 전" if months is None else f"{months // 12}년 {months % 12}개월"
+
+    account_value = ym(result.account_months)
+    if result.spouse_account_months:
+        account_value += f" (배우자 {ym(result.spouse_account_months)}, +{result.spouse_bonus}점)"
+    rows = [
+        {"item": "무주택기간", "value": ym(result.homeless_months), "points": result.homeless_points, "max": 32},
+        {"item": "부양가족", "value": f"{result.dependents}명", "points": result.dependents_points, "max": 35},
+        {"item": "청약통장 가입기간", "value": account_value, "points": result.account_points, "max": 17},
+        {"item": "합계", "value": "", "points": result.total, "max": 84},
+    ]
+    if args.format == "csv" and args.house:
+        print(render([dataclasses.asdict(c) for c in comparisons], COMPARE_COLUMNS, "csv"))
+        return 0
+    print(render(rows, SCORE_COLUMNS, args.format))
+    if args.house and args.format == "table":
+        print()
+        if comparisons:
+            print(render([dataclasses.asdict(c) for c in comparisons], COMPARE_COLUMNS, "table"))
+            print("\n지난 공고의 결과일 뿐 다음 당첨을 보장하지 않습니다. 동점이면 통장 가입기간이 긴 사람이 뽑힙니다.")
+        else:
+            print("이 공고의 당첨 가점 자료가 없습니다(당첨자 발표 전이거나 가점제 주택형이 없음).")
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "notify":
         return notify(args)
+    if args.command == "score":
+        return score(args)
     try:
         results = run(args)
         if getattr(args, "only_new", None):
