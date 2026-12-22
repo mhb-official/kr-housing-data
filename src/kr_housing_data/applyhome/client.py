@@ -228,15 +228,18 @@ def special_status_from_row(row: dict[str, Any]) -> SpecialSupplyStatus:
 
 
 def winning_score_from_row(row: dict[str, Any]) -> WinningScore:
+    scores = [p.to_float(row.get(name)) for name in ("LWET_SCORE", "TOP_SCORE", "AVRG_SCORE")]
+    # 가점제 당첨자가 없는 거주지역은 세 값이 모두 0으로 온다. 가점은 최소 6점이라 0은 "자료 없음"이다.
+    lowest, highest, average = (None, None, None) if all(not v for v in scores) else scores
     return WinningScore(
         house_manage_no=p.text(row.get("HOUSE_MANAGE_NO")),
         pblanc_no=p.text(row.get("PBLANC_NO")),
         model_no=p.text(row.get("MODEL_NO")),
         house_type=p.text(row.get("HOUSE_TY")),
         residence=p.text(row.get("RESIDE_SENM")),
-        lowest=p.to_float(row.get("LWET_SCORE")),
-        highest=p.to_float(row.get("TOP_SCORE")),
-        average=p.to_float(row.get("AVRG_SCORE")),
+        lowest=lowest,
+        highest=highest,
+        average=average,
         raw=dict(row),
     )
 

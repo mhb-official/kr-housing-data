@@ -165,6 +165,14 @@ def test_winning_scores(make_http):
         ApplyhomeClient(http=http).winning_scores("1", residence="부산")
 
 
+def test_winning_scores_all_zero_means_no_data(make_http):
+    row = {"HOUSE_MANAGE_NO": "1", "HOUSE_TY": "039A", "RESIDE_SENM": "기타지역"}
+    body = {"matchCount": 1, "data": [{**row, "LWET_SCORE": "0", "TOP_SCORE": "0", "AVRG_SCORE": "0"}]}
+    http, _ = make_http(lambda _r: httpx.Response(200, json=body))
+    [score] = ApplyhomeClient(http=http).winning_scores("1")
+    assert (score.lowest, score.highest, score.average) == (None, None, None)
+
+
 def test_monthly_stats(make_http):
     def stats(request):
         if request.url.path.endswith("getAPTApsPrzwnerStat"):

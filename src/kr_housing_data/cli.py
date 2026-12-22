@@ -466,7 +466,8 @@ def score(args: argparse.Namespace) -> int:
 
     account_value = ym(result.account_months)
     if result.spouse_account_months:
-        account_value += f" (배우자 {ym(result.spouse_account_months)}, +{result.spouse_bonus}점)"
+        bonus = f"+{result.spouse_bonus}점" if result.spouse_bonus else "이미 17점이라 +0점"
+        account_value += f" (배우자 {ym(result.spouse_account_months)}, {bonus})"
     rows = [
         {"item": "무주택기간", "value": ym(result.homeless_months), "points": result.homeless_points, "max": 32},
         {"item": "부양가족", "value": f"{result.dependents}명", "points": result.dependents_points, "max": 35},

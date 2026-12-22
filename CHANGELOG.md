@@ -10,6 +10,7 @@
 - `krhousing score` 명령과 MCP 도구 `calculate_cheongyak_score`.
 
 ### 고침
+- `winning_scores`: 가점제 당첨자가 없는 거주지역에 청약홈이 주는 0점(최저·최고·평균 모두 0)을 `None`(자료 없음)으로 바꿉니다.
 - GitHub Actions 알림 예제: 공공 API가 잠깐 막혀 실패하면 5분 뒤 한 번 더 시도합니다.
 
 ## [0.3.1] - 2026-12-19
