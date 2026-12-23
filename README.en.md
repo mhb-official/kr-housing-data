@@ -16,7 +16,7 @@ It wraps the read-only Open APIs on Korea's public data portal (data.go.kr), nee
 - **LH / 한국토지주택공사 (Korea Land & Housing Corp.)**: sale and rental notices, attachments, application windows
 - **Onbid / 온비드 (KAMCO, Korea Asset Management Corp.)**: real-estate public-auction listings, item details, bid results
 - **Subscription-score calculator**: compute the 84-point 가점 (years without a home, dependents, savings-account
-  period) and compare it with a notice's past winning scores
+  period) and see which recent developments, by region, had a lowest winning score within reach
 - **New-notice alerts** to Telegram, Discord or Slack, with a ready-made GitHub Actions workflow (no server needed)
 - **MCP server** for AI tools such as Claude and Codex
 
@@ -103,6 +103,7 @@ Cache keys never contain the service key.
 krhousing cheongyak --region 서울 --month 2027-01
 krhousing competition 2027000011 --format csv
 krhousing score --birth 1990-05-01 --dependents 2 --account-since 2014-06-10 --house 2027000011
+krhousing score --birth 1990-05-01 --dependents 2 --account-since 2014-06-10 --recent 3 --region 서울
 krhousing lh --month 2027-01 --type rental --region 경기
 krhousing onbid --region 서울 --month 2027-01 --limit 20 --format json
 ```
@@ -139,7 +140,7 @@ krhousing-mcp   # stdio
 ```
 
 Tools (all read-only): `search_cheongyak`, `get_house_types`, `get_competition`, `get_special_supply`,
-`get_winners`, `get_winner_stats`, `calculate_cheongyak_score`, `search_lh_notices`, `search_onbid`, `get_onbid_item`, `get_onbid_results`.
+`get_winners`, `get_winner_stats`, `calculate_cheongyak_score`, `find_notices_for_score`, `search_lh_notices`, `search_onbid`, `get_onbid_item`, `get_onbid_results`.
 The service key is read only from environment variables (`KR_HOUSING_SERVICE_KEY`, or `DATA_GO_KR_SERVICE_KEY` as a fallback); without either, tools return an error explaining how to get one.
 
 **Claude Desktop** (`claude_desktop_config.json`)
@@ -182,7 +183,7 @@ See [examples/with_publicdatareader.py](examples/with_publicdatareader.py) for u
 
 ## Status
 
-The current release is 0.3.1; the API may change before 1.0 (see [CHANGELOG](CHANGELOG.md)).
+The current release is 0.4.0; the API may change before 1.0 (see [CHANGELOG](CHANGELOG.md)).
 On 2026-12-15 each data.go.kr service was called against the live APIs ([scripts/live_check.py](scripts/live_check.py)).
 Verified: Applyhome notices, unit types, competition, special supply, winning scores, monthly score statistics
 (`score_stats`); LH notices and details; Onbid items (including the province filter), details and bid results.

@@ -31,7 +31,15 @@ from .errors import KrHousingError, ServiceKeyError
 from .export import to_records
 from .lh import LhClient, NoticeType
 from .onbid import OnbidClient
-from .score import calculate_score, compare_with_winners, months_between
+from .score import (
+    MAX_RECENT_MONTHS,
+    calculate_score,
+    compare_with_winners,
+    match_recent_notices,
+    months_between,
+    summarize_by_notice,
+    summarize_by_region,
+)
 from .score import homeless_months as count_homeless_months
 
 KEY_HELP = (
@@ -45,7 +53,8 @@ INSTRUCTIONS = (
     "온비드(부동산 공매 물건·입찰 결과)를 다룹니다. 금액은 원, 면적은 ㎡, 날짜는 YYYY-MM-DD, 월은 YYYY-MM입니다. "
     '시·도는 서울·경기 같은 짧은 이름이며, 광주·전남은 "광주·전남" 하나로 묶여 나옵니다. '
     "청약 공고를 찾은 뒤 house_manage_no로 주택형·경쟁률·당첨 가점을 더 물어볼 수 있습니다. "
-    "calculate_cheongyak_score로 사용자의 청약 가점을 계산하고 공고의 과거 당첨 가점과 비교할 수 있습니다."
+    "calculate_cheongyak_score로 사용자의 청약 가점을 계산하고 공고의 과거 당첨 가점과 비교할 수 있습니다. "
+    "find_notices_for_score는 그 가점이 최근 어느 지역, 어느 단지의 최저 당첨 가점에 닿았는지 찾습니다."
 )
 READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True)
 DEFAULT_LIMIT = 100
@@ -233,6 +242,41 @@ def build_server(
                 lambda c: compare_with_winners(result, c.winning_scores(house_manage_no, residence=residence)),
             )
         return answer
+
+    @server.tool(annotations=READ_ONLY)
+    def find_notices_for_score(
+        score: int,
+        months: int = 3,
+        region: str | None = None,
+        residence: str | None = None,
+        include_unreachable: bool = False,
+        limit: int = 50,
+    ) -> dict[str, Any]:
+        """청약 가점으로 최근 어느 지역, 어느 단지의 최저 당첨 가점에 닿았는지 찾습니다.
+
+        score: 가점(0~84). 모르면 calculate_cheongyak_score로 먼저 계산합니다. months: 최근 몇 개월 안에 당첨자를
+        발표한 APT를 볼지(1~12, 더 길게는 볼 수 없으니 그렇게 알려 주세요).
+        region: 시·도(비우면 전국). residence: 해당지역(그 지역 거주자), 기타경기,
+        기타지역(다른 지역 거주자) 중 하나. 사용자가 사는 곳에 맞는 줄만 해당되니 함께 알려 주세요.
+        regions는 시·도별 비교한 단지 수와 닿는 단지 수, items는 단지별 닿는 주택형 수와 거주지역별 최저 가점입니다.
+        주택형별 점수는 get_winners(house_manage_no)로 봅니다. 최저 가점과 같으면 동점이라 통장 가입기간으로 갈립니다.
+        지난 결과일 뿐 당첨을 보장하지 않으며, 추첨제 물량은 포함하지 않습니다.
+        """
+        regions: list[Any] = []
+
+        def work(client: ApplyhomeClient) -> list[Any]:
+            matches = match_recent_notices(client, score, months=months, region=region, residence=residence)
+            regions.extend(summarize_by_region(matches))
+            return [s for s in summarize_by_notice(matches) if include_unreachable or s.reachable_types]
+
+        result = use(applyhome, ApplyhomeClient, work, limit)
+        return {
+            "score": score,
+            "months": months,
+            "max_months": MAX_RECENT_MONTHS,
+            "regions": plain(regions),
+            **result,
+        }
 
     @server.tool(annotations=READ_ONLY)
     def search_lh_notices(

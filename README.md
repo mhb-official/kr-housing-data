@@ -13,7 +13,7 @@
 - **청약홈(한국부동산원)**: 분양 공고, 주택형별 분양가, 경쟁률, 특별공급 신청 현황, 당첨 가점, 월별 당첨자 통계
 - **LH(한국토지주택공사)**: 분양·임대 공고 목록, 첨부 공고문, 청약 접수 기간
 - **온비드(한국자산관리공사)**: 부동산 공매 물건, 물건 상세, 입찰 결과(낙찰가·낙찰가율)
-- **청약 가점 계산**: 무주택기간·부양가족·통장 가입기간으로 84점 만점 가점을 계산하고, 공고의 과거 당첨 가점과 비교
+- **청약 가점 계산**: 무주택기간·부양가족·통장 가입기간으로 84점 만점 가점을 계산하고, 최근 어느 지역·단지의 최저 당첨 가점에 닿는지 비교
 - **새 공고 알림**: 새로 올라온 청약·LH·공매 공고를 텔레그램·디스코드·슬랙으로. GitHub Actions 템플릿을 넣으면 서버 없이 돌아갑니다
 - **MCP 서버**: Claude·Codex 같은 AI 도구에서 위 데이터를 바로 조회
 
@@ -123,8 +123,25 @@ with ApplyhomeClient() as client:       # 지난 공고의 주택형별 당첨 �
         print(row.house_type, row.lowest, row.average, row.margin, row.position)   # 위치: 최저 미만·최저 이상 …
 ```
 
+단지를 정하지 않았으면 최근 당첨자를 발표한 단지 전체와 비교합니다.
+
+```python
+from kr_housing_data import match_recent_notices, summarize_by_notice, summarize_by_region
+
+with ApplyhomeClient() as client:
+    matches = match_recent_notices(client, score, months=3)      # region="서울"로 좁힐 수 있음
+for r in summarize_by_region(matches):
+    print(r.region, r.notices, r.reachable)                      # 지역별 비교한 단지 수, 닿는 단지 수
+for n in summarize_by_notice(matches):
+    print(n.region, n.name, n.reachable_types, n.lowest_local, n.lowest_other)
+```
+
+기간은 당첨자 발표일 기준 **1~12개월**입니다. 더 오래된 당첨 가점은 지금과 차이가 커서 막아 두었고, 넘기면 오류로 알려 줍니다.
+명령줄에서는 `krhousing score … --recent 3 --region 서울`입니다. "해당지역"은 그 지역에 사는 사람, "기타지역"은 다른 지역에
+사는 사람의 당첨 가점이니 내가 사는 곳에 맞는 칸을 보세요. 추첨제 물량은 들어 있지 않고, 지난 결과라 다음 당첨을 보장하지 않습니다.
+
 점수표는 「주택공급에 관한 규칙」 별표 1(2024. 12. 18. 개정)을 따릅니다. 무주택기간은 30세가 된 날(그 전에 혼인했으면
-혼인신고일, 집을 팔았으면 마지막으로 무주택자가 된 날)부터 세고, 30세 전 미혼이면 0점입니다. 부양가족 인정 요건,
+혼인신고일, 집을 팔았으면 마지막으로 무주택자가 된 날)부터 셉니다. 30세 전 미혼이면 기간이 아직 시작되지 않은 것으로 보고 0점으로 계산합니다(점수표에는 따로 없는 경우입니다). 부양가족 인정 요건,
 미성년 기간 가입 인정 한도, 소형·저가주택 예외는 계산하지 않으니 **참고용**으로 쓰고 신청 전에는 청약홈과 모집공고문으로 확인하세요.
 
 ### LH
@@ -189,6 +206,7 @@ krhousing competition 2027000011
 krhousing scores 2027000011 --residence 해당지역
 krhousing score --birth 1990-05-01 --married 2019-03-02 --dependents 2 --account-since 2014-06-10
 krhousing score --homeless-months 100 --dependents 3 --account-months 130 --house 2027000011 --residence 해당지역
+krhousing score --homeless-months 100 --dependents 3 --account-months 130 --recent 3 --region 서울
 krhousing lh --month 2027-01 --type 임대 --region 경기
 krhousing onbid --region 서울 --month 2027-01 --type 압류재산 --limit 20
 krhousing onbid-results --month 2027-01 --region 서울 --format json
@@ -277,6 +295,7 @@ krhousing-mcp   # stdio로 실행
 | `get_winners` | 주택형별 당첨 가점(최저·최고·평균) |
 | `get_winner_stats` | 월별·지역별 당첨 가점 통계 |
 | `calculate_cheongyak_score` | 내 청약 가점 계산, 공고의 당첨 가점과 비교 |
+| `find_notices_for_score` | 내 가점이 최근 어느 지역·단지의 최저 당첨 가점에 닿는지 찾기 |
 | `search_lh_notices` | LH 분양·임대 공고 찾기 |
 | `search_onbid` | 온비드 공매 물건 찾기 |
 | `get_onbid_item` | 공매 물건 상세 |
@@ -332,7 +351,8 @@ env = { KR_HOUSING_SERVICE_KEY = "발급받은 키" }
 ## 알아 둘 점
 
 - **청약홈 날짜 조건 형식**: APT·무순위·오피스텔은 `2026-11-20`, 민간임대·임의공급은 `20261120`을 받습니다.
-  틀리면 오류 없이 0건이 와서, 라이브러리가 유형별로 맞춰 보냅니다.
+  서버가 날짜를 글자로 비교해서, 형식이 틀리면 오류 없이 0건이 오거나, 너무 많이 오거나, 일부가 빠집니다.
+  라이브러리가 유형별로 맞춰 보냅니다.
 - **청약홈 자료 공백**: 가끔 표 하나가 통째로 빈 채로 옵니다. `notices(..., strict=True)`를 주면
   31일 넘는 기간에 APT·무순위가 0건일 때 `ApiError`를 던집니다.
 - **LH 날짜 조건**: 포털 설명과 달리 실제로 걸리는 이름은 `PAN_ST_DT`·`PAN_ED_DT`입니다.
@@ -344,7 +364,7 @@ env = { KR_HOUSING_SERVICE_KEY = "발급받은 키" }
 
 ## 개발 상태
 
-현재 버전은 0.3.1입니다. 공개 API(클래스·메서드 이름)는 1.0 전까지 바뀔 수 있고, 바뀌면 [CHANGELOG](CHANGELOG.md)에 적습니다.
+현재 버전은 0.4.0입니다. 공개 API(클래스·메서드 이름)는 1.0 전까지 바뀔 수 있고, 바뀌면 [CHANGELOG](CHANGELOG.md)에 적습니다.
 
 2026-12-15에 실제 API로 서비스마다 한 번씩 불러 확인했습니다([scripts/live_check.py](scripts/live_check.py)).
 

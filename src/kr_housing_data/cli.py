@@ -31,7 +31,19 @@ from .errors import KrHousingError
 from .lh import LhClient, NoticeType
 from .notify import NotifyError, build_messages, channels_from_env, send
 from .onbid import OnbidClient
-from .score import calculate_score, compare_with_winners, homeless_months, months_between
+from .score import (
+    MAX_RECENT_MONTHS,
+    CheongyakScore,
+    NoticeMatch,
+    calculate_score,
+    compare_with_winners,
+    homeless_months,
+    match_recent_notices,
+    months_ago,
+    months_between,
+    summarize_by_notice,
+    summarize_by_region,
+)
 from .seen import SeenStore
 
 SOURCE_LABELS = {"cheongyak": "청약홈", "lh": "LH", "onbid": "온비드"}
@@ -267,6 +279,15 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--on", type=_date, help="기준일(입주자모집공고일). 기본은 오늘")
     g.add_argument("--house", metavar="HOUSE_MANAGE_NO", help="이 공고의 주택형별 당첨 가점과 비교(서비스 키 필요)")
     g.add_argument("--residence", choices=("해당지역", "기타경기", "기타지역"), help="비교할 거주지역")
+    g.add_argument(
+        "--recent",
+        type=_positive_int,
+        metavar="개월",
+        help="최근 몇 개월(최대 12) 안에 당첨자를 발표한 단지 중 내 가점이 닿는 곳을 지역별로 찾기(서비스 키 필요)",
+    )
+    g.add_argument("--region", help="--recent로 볼 시·도(비우면 전국)")
+    g.add_argument("--all", action="store_true", help="--recent에서 내 가점이 닿지 않는 단지도 함께 보기")
+    g.add_argument("--limit", type=_positive_int, default=30, help="--recent 표에 보일 최대 단지 수(기본 30)")
     return parser
 
 
@@ -412,6 +433,58 @@ COMPARE_COLUMNS = [
     ("position", "위치"),
 ]
 
+NOTICE_COLUMNS = [
+    ("region", "지역"),
+    ("name", "단지"),
+    ("winners_announced_on", "당첨 발표"),
+    ("types", "닿는 주택형"),
+    ("lowest_local", "해당지역 최저"),
+    ("lowest_gyeonggi", "기타경기 최저"),
+    ("lowest_other", "기타지역 최저"),
+    ("house_manage_no", "주택관리번호"),
+]
+REGION_COLUMNS = [("region", "지역"), ("notices", "비교한 단지"), ("reachable", "닿는 단지")]
+MATCH_COLUMNS = [
+    ("region", "지역"),
+    ("name", "단지"),
+    ("winners_announced_on", "당첨 발표"),
+    ("house_type", "주택형"),
+    ("residence", "거주지역"),
+    ("lowest", "최저"),
+    ("average", "평균"),
+    ("margin", "최저와 차이"),
+    ("house_manage_no", "주택관리번호"),
+]
+
+
+def _print_recent(args: argparse.Namespace, result: CheongyakScore, matches: list[NoticeMatch]) -> None:
+    place = args.region or "전국"
+    end = args.on or date.today()
+    print(f"\n최근 {args.recent}개월 {place} APT 당첨 가점과 비교 (내 가점 {result.total}점)")
+    print(f"당첨자 발표일 {months_ago(end, args.recent)} ~ {end} · 최대 {MAX_RECENT_MONTHS}개월까지 볼 수 있습니다.\n")
+    if not matches:
+        print("비교할 당첨 가점 자료가 없습니다. 기간을 늘리거나 지역을 바꿔 보세요.")
+        return
+    print(render([dataclasses.asdict(r) for r in summarize_by_region(matches)], REGION_COLUMNS, "table"))
+    shown = [s for s in summarize_by_notice(matches) if args.all or s.reachable_types]
+    print()
+    if shown:
+        rows = [
+            {**dataclasses.asdict(s), "types": f"{s.house_types}개 중 {s.reachable_types}개"}
+            for s in shown[: args.limit]
+        ]
+        print(render(rows, NOTICE_COLUMNS, "table"))
+        if len(shown) > args.limit:
+            print(f"… 외 {len(shown) - args.limit}곳. --limit이나 --region으로 조절하세요.")
+        print("\n주택형별 점수는 --house 주택관리번호로 볼 수 있습니다.", end="")
+    else:
+        print("최저 당첨 가점에 닿는 단지가 없습니다. --all을 주면 모두 볼 수 있습니다.")
+    print(
+        "\n해당지역은 그 지역에 사는 사람, 기타지역은 다른 지역에 사는 사람의 당첨 가점입니다."
+        "\n추첨제 물량은 들어 있지 않습니다."
+        "\n지난 결과일 뿐 다음 당첨을 보장하지 않습니다. 최저 가점과 같으면 동점이라 통장 가입기간으로 갈립니다."
+    )
+
 
 def _months(months: int | None, since: date | None, on: date, name: str, *, required: bool) -> int:
     if months is not None and since is not None:
@@ -446,19 +519,33 @@ def score(args: argparse.Namespace) -> int:
                 args.spouse_account_months, args.spouse_account_since, on, "spouse-account", required=False
             ),
         )
+        if args.house and args.recent:
+            raise ValueError("--house와 --recent 중 하나만 주세요.")
+        if not args.recent and (args.region or args.all):
+            raise ValueError("--region과 --all은 --recent와 함께 씁니다.")
         comparisons = []
-        if args.house:
+        matches: list[NoticeMatch] = []
+        if args.house or args.recent:
             options: dict[str, Any] = {"service_key": args.service_key}
             if args.cache_dir:
                 options["cache"] = FileCache(args.cache_dir)
             with ApplyhomeClient(**options) as client:
-                winners = client.winning_scores(args.house, residence=args.residence)
-            comparisons = compare_with_winners(result, winners)
+                if args.house:
+                    winners = client.winning_scores(args.house, residence=args.residence)
+                    comparisons = compare_with_winners(result, winners)
+                else:
+                    matches = match_recent_notices(
+                        client, result, months=args.recent, region=args.region, residence=args.residence, until=on
+                    )
     except (KrHousingError, ValueError, OSError) as exc:
         print(f"오류: {exc}", file=sys.stderr)
         return 1
     if args.format == "json":
-        print(json.dumps(plain({"score": result, "comparison": comparisons}), ensure_ascii=False, indent=2))
+        data: dict[str, Any] = {"score": result, "comparison": comparisons}
+        if args.recent:
+            shown = matches if args.all else [m for m in matches if m.reachable]
+            data = {"score": result, "regions": summarize_by_region(matches), "matches": shown}
+        print(json.dumps(plain(data), ensure_ascii=False, indent=2))
         return 0
 
     def ym(months: int | None) -> str:
@@ -477,7 +564,13 @@ def score(args: argparse.Namespace) -> int:
     if args.format == "csv" and args.house:
         print(render([dataclasses.asdict(c) for c in comparisons], COMPARE_COLUMNS, "csv"))
         return 0
+    if args.format == "csv" and args.recent:
+        shown = matches if args.all else [m for m in matches if m.reachable]
+        print(render([dataclasses.asdict(m) for m in shown], MATCH_COLUMNS, "csv"))
+        return 0
     print(render(rows, SCORE_COLUMNS, args.format))
+    if args.recent:
+        _print_recent(args, result, matches)
     if args.house and args.format == "table":
         print()
         if comparisons:

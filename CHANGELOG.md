@@ -5,12 +5,17 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-23
+
 ### 추가
 - 청약 가점 계산: `calculate_score`, `homeless_months`, `compare_with_winners`. 「주택공급에 관한 규칙」 별표 1(2024. 12. 18. 개정)의 점수표로 무주택기간·부양가족·청약통장 가입기간(배우자 50%, 최대 3점 합산) 가점을 계산하고, 공고의 주택형별 과거 당첨 가점과 비교합니다.
 - `krhousing score` 명령과 MCP 도구 `calculate_cheongyak_score`.
+- 내 가점이 최근 어느 지역·단지의 최저 당첨 가점에 닿는지 찾기: `match_recent_notices`, `summarize_by_region`, `summarize_by_notice`, 명령줄 `krhousing score --recent 개월 [--region 시·도]`, MCP 도구 `find_notices_for_score`. 최근 1~12개월 안에 당첨자를 발표한 APT를 봅니다.
+- `ApplyhomeClient.winning_scores_many`: 여러 공고의 당첨 가점을 몇 번의 요청으로 한꺼번에 받습니다.
 
 ### 고침
 - `winning_scores`: 가점제 당첨자가 없는 거주지역에 청약홈이 주는 0점(최저·최고·평균 모두 0)을 `None`(자료 없음)으로 바꿉니다.
+- README의 청약홈 날짜 조건 설명을 바로잡았습니다. 형식이 틀리면 늘 0건이 아니라, 너무 많이 오거나 일부가 빠지기도 합니다.
 - GitHub Actions 알림 예제: 공공 API가 잠깐 막혀 실패하면 5분 뒤 한 번 더 시도합니다.
 
 ## [0.3.1] - 2026-12-19
@@ -103,7 +108,8 @@
 - 2026-12-14 실제 API로 서비스마다 한 번씩 불러 확인했습니다. 청약홈 월별 통계(`score_stats`, `age_stats`)만 아직 실제 응답으로 확인하지 못했습니다.
 - `apis.data.go.kr`의 키 오류는 JSON·HTTP 403으로 오며 `errMsg`에 영어 코드, `returnAuthMsg`에 한글 문구가 담깁니다. 둘 다 `ServiceKeyError`로 바꿉니다.
 
-[Unreleased]: https://github.com/mhb-official/kr-housing-data/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/mhb-official/kr-housing-data/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/mhb-official/kr-housing-data/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/mhb-official/kr-housing-data/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/mhb-official/kr-housing-data/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/mhb-official/kr-housing-data/compare/v0.2.0...v0.2.1

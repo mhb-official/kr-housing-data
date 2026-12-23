@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 from typing import Any
 
 import anyio
@@ -158,3 +159,28 @@ def test_calculate_cheongyak_score_compares_with_winners(make_http):
 def test_calculate_cheongyak_score_bad_input(server, args, match):
     result = call(server, "calculate_cheongyak_score", args)
     assert result.is_error and match in result.content[0].text
+
+
+def test_find_notices_for_score(make_http, monkeypatch):
+    from kr_housing_data import score as score_module
+
+    from .test_score_recent import UNTIL
+    from .test_score_recent import routes as recent_routes
+
+    class Today(date):
+        @classmethod
+        def today(cls):
+            return UNTIL
+
+    monkeypatch.setattr(score_module, "date", Today)
+    server = build_server(applyhome=lambda: ApplyhomeClient(http=make_http(recent_routes)[0]))
+    data = payload(call(server, "find_notices_for_score", {"score": 50}))
+    assert [(r["region"], r["reachable"]) for r in data["regions"]] == [("경기", 1), ("서울", 1)]
+    assert [(i["name"], i["house_types"], i["reachable_types"]) for i in data["items"]] == [
+        ("가상 서울단지", 2, 1),
+        ("가상 경기단지", 1, 1),
+    ]
+    everything = payload(call(server, "find_notices_for_score", {"score": 45, "include_unreachable": True, "limit": 1}))
+    assert everything["total"] == 2 and everything["truncated"]
+    assert everything["items"][0]["name"] == "가상 경기단지"  # 닿는 단지가 더 최근 단지보다 앞
+    assert call(server, "find_notices_for_score", {"score": 90}).is_error

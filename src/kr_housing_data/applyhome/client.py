@@ -7,7 +7,8 @@
 운영하며 알게 된 까다로운 점:
 
 - 날짜 조건 형식이 서비스마다 다르다. APT·무순위·오피스텔은 ``2026-11-20``,
-  민간임대·임의공급은 ``20261120``이다. 틀린 형식을 주면 오류 없이 0건이 온다.
+  민간임대·임의공급은 ``20261120``이다. 서버가 글자로 비교하므로, 틀린 형식을 주면 오류 없이
+  0건이 오거나, 너무 많이 오거나, 일부가 빠진다.
 - 가끔 표 하나가 통째로 비어(``totalCount`` 0) 온다. 긴 기간인데 APT가 0건이면 의심해야 한다.
   :meth:`ApplyhomeClient.notices`의 ``strict``가 이 경우를 예외로 바꾼다.
 - 신혼희망타운(주택구분 10)과 일부 공공주택지구 본청약은 청약홈이 아니라 LH·SH가 접수한다.
@@ -74,6 +75,8 @@ _SERVICES: dict[NoticeKind, _Service] = {
 CANCEL_RESUPPLY_COMPETITION = "getCancResplLttotPblancCmpet"
 SPECIAL_SUPPLY_STATUS = "getAPTSpsplyReqstStus"
 WINNING_SCORE = "getAptLttotPblancScore"
+#: 공고가 이보다 많으면 당첨 가점을 공고마다 부르지 않고 한꺼번에 받는다.
+BULK_SCORES_FROM = 5
 #: 거주지역 코드(가점 조회 조건)
 RESIDENCE_CODES = {"해당지역": "01", "기타지역": "02", "기타경기": "03"}
 
@@ -225,6 +228,14 @@ def special_status_from_row(row: dict[str, Any]) -> SpecialSupplyStatus:
         institution=p.to_int(row.get("INSTT_RECOMEND_DCSN_CNT")) or 0,
         raw=dict(row),
     )
+
+
+def _residence_cond(residence: str | None) -> dict[str, str]:
+    if not residence:
+        return {}
+    if residence not in RESIDENCE_CODES:
+        raise ValueError(f"residence는 {', '.join(RESIDENCE_CODES)} 중 하나입니다.")
+    return {"RESIDE_SECD::EQ": RESIDENCE_CODES[residence]}
 
 
 def winning_score_from_row(row: dict[str, Any]) -> WinningScore:
@@ -463,12 +474,28 @@ class ApplyhomeClient:
 
         :param residence: ``"해당지역"``·``"기타경기"``·``"기타지역"`` 중 하나로 좁힌다.
         """
-        cond = {"HOUSE_MANAGE_NO::EQ": house_manage_no}
-        if residence:
-            if residence not in RESIDENCE_CODES:
-                raise ValueError(f"residence는 {', '.join(RESIDENCE_CODES)} 중 하나입니다.")
-            cond["RESIDE_SECD::EQ"] = RESIDENCE_CODES[residence]
+        cond = {"HOUSE_MANAGE_NO::EQ": house_manage_no, **_residence_cond(residence)}
         return [winning_score_from_row(row) for row in self.rows(WINNING_SCORE, cond, base_url=COMPETITION_URL)]
+
+    def winning_scores_many(
+        self, house_manage_nos: Iterable[str], *, residence: str | None = None
+    ) -> dict[str, list[WinningScore]]:
+        """여러 공고의 당첨 가점을 ``{주택관리번호: [WinningScore, …]}``로. 자료가 없는 공고는 빈 목록이다.
+
+        공고가 많으면 하나씩 부르지 않고, 가장 작은 번호 이후를 한꺼번에 받아 골라낸다.
+        """
+        numbers = sorted(set(house_manage_nos))
+        found: dict[str, list[WinningScore]] = {number: [] for number in numbers}
+        if len(numbers) <= BULK_SCORES_FROM:
+            for number in numbers:
+                found[number] = self.winning_scores(number, residence=residence)
+            return found
+        cond = {"HOUSE_MANAGE_NO::GTE": numbers[0], **_residence_cond(residence)}
+        for row in self.rows(WINNING_SCORE, cond, base_url=COMPETITION_URL):
+            score = winning_score_from_row(row)
+            if score.house_manage_no in found:
+                found[score.house_manage_no].append(score)
+        return found
 
     # ── 월별 통계 ────────────────────────────────────────────
     def score_stats(

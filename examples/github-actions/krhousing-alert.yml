@@ -45,7 +45,7 @@ jobs:
           python-version: "3.13"
 
       - name: kr-housing-data 설치
-        run: pip install "kr-housing-data>=0.3,<0.4"
+        run: pip install "kr-housing-data>=0.4,<0.5"
 
       - name: 이미 보낸 공고 목록 불러오기
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

@@ -16,10 +16,12 @@
 
 from __future__ import annotations
 
+from calendar import monthrange
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 
+from .applyhome import ApplyhomeClient, NoticeKind
 from .applyhome.models import WinningScore
 
 MAX_HOMELESS = 32
@@ -196,3 +198,167 @@ def compare_with_winners(score: CheongyakScore | int, winners: Iterable[WinningS
         )
         for row in winners
     ]
+
+
+# ── 최근 공고와 비교 ─────────────────────────────────────────────────────────
+
+#: 모집공고부터 당첨자 발표까지 걸리는 날을 넉넉히 잡은 값. 발표일로 고르려고 공고를 이만큼 앞서부터 찾는다.
+ANNOUNCE_LOOKBACK_DAYS = 90
+#: 한 번에 볼 수 있는 최대 기간. 당첨 가점은 시장에 따라 달라져 오래되면 참고가 안 되고, 받을 자료도 많아진다.
+MAX_RECENT_MONTHS = 12
+
+
+@dataclass(frozen=True)
+class NoticeMatch:
+    """최근 공고의 한 주택형·거주지역과 내 가점 비교."""
+
+    region: str  #: 공급지역 시·도
+    name: str  #: 주택명
+    house_manage_no: str
+    address: str
+    winners_announced_on: date  #: 당첨자 발표일
+    house_type: str
+    residence: str  #: 해당지역(그 지역 거주자)·기타경기·기타지역(다른 지역 거주자)
+    my_score: int
+    lowest: float  #: 최저 당첨 가점
+    average: float | None
+    highest: float | None
+    margin: float  #: 내 가점 - 최저 당첨 가점
+    position: str
+    reachable: bool  #: 내 가점이 최저 당첨 가점 이상인가(같으면 동점이라 가입기간으로 갈린다)
+    notice_url: str
+
+
+@dataclass(frozen=True)
+class NoticeSummary:
+    """단지 하나를 한 줄로 묶은 비교. 최저 가점은 그 단지 주택형 가운데 가장 낮은 값이다."""
+
+    region: str
+    name: str
+    house_manage_no: str
+    winners_announced_on: date
+    house_types: int  #: 당첨 가점이 있는 주택형 수
+    reachable_types: int  #: 그중 내 가점이 최저 당첨 가점에 닿는 주택형 수
+    lowest_local: float | None  #: 해당지역(그 지역 거주자) 최저 가점
+    lowest_gyeonggi: float | None  #: 기타경기 최저 가점
+    lowest_other: float | None  #: 기타지역(다른 지역 거주자) 최저 가점
+    notice_url: str
+
+
+@dataclass(frozen=True)
+class RegionMatch:
+    """시·도별로 내 가점이 닿는 단지 수."""
+
+    region: str
+    notices: int  #: 당첨 가점이 있어 비교한 단지 수
+    reachable: int  #: 그중 한 주택형이라도 최저 당첨 가점에 닿는 단지 수
+
+
+def months_ago(day: date, months: int) -> date:
+    """``months``개월 전 같은 날. 그 달에 없는 날이면 말일."""
+    index = day.year * 12 + day.month - 1 - months
+    year, month = index // 12, index % 12 + 1
+    return date(year, month, min(day.day, monthrange(year, month)[1]))
+
+
+def match_recent_notices(
+    client: ApplyhomeClient,
+    score: CheongyakScore | int,
+    *,
+    months: int = 3,
+    region: str | None = None,
+    residence: str | None = None,
+    until: date | None = None,
+) -> list[NoticeMatch]:
+    """최근 ``months``개월 안에 당첨자를 발표한 APT 공고와 내 가점을 비교한다.
+
+    가점제 당첨자가 있는 주택형만 나온다. 최저 당첨 가점에 닿는 것이 앞에, 그 안에서는 최근 발표가 앞에 온다.
+
+    :param months: 1~12. 넘으면 ``ValueError``.
+    :param region: 공급지역 시·도. 비우면 전국.
+    :param residence: ``"해당지역"``·``"기타경기"``·``"기타지역"``. 비우면 모두.
+    :param until: 기간의 끝(기본 오늘)
+    """
+    total = score.total if isinstance(score, CheongyakScore) else int(score)
+    if not 0 <= total <= MAX_TOTAL:
+        raise ValueError(f"가점은 0~{MAX_TOTAL}점입니다.")
+    if not 1 <= months <= MAX_RECENT_MONTHS:
+        raise ValueError(
+            f"기간은 1~{MAX_RECENT_MONTHS}개월까지 볼 수 있습니다(받은 값: {months}). "
+            "더 오래된 당첨 가점은 지금과 차이가 커서 비교하지 않습니다."
+        )
+    end = until or date.today()
+    start = months_ago(end, months)
+    notices = {
+        n.house_manage_no: n
+        for n in client.notices(
+            start=start - timedelta(days=ANNOUNCE_LOOKBACK_DAYS), end=end, kinds=[NoticeKind.APT], region=region
+        )
+        if n.winners_announced_on and start <= n.winners_announced_on <= end
+    }
+    matches: list[NoticeMatch] = []
+    for number, rows in client.winning_scores_many(notices, residence=residence).items():
+        notice = notices[number]
+        for row in compare_with_winners(total, rows):
+            if row.lowest is None or row.margin is None or notice.winners_announced_on is None:
+                continue
+            matches.append(
+                NoticeMatch(
+                    region=notice.region,
+                    name=notice.name,
+                    house_manage_no=number,
+                    address=notice.address,
+                    winners_announced_on=notice.winners_announced_on,
+                    house_type=row.house_type,
+                    residence=row.residence,
+                    my_score=total,
+                    lowest=row.lowest,
+                    average=row.average,
+                    highest=row.highest,
+                    margin=row.margin,
+                    position=row.position,
+                    reachable=row.margin >= 0,
+                    notice_url=notice.notice_url,
+                )
+            )
+    matches.sort(key=lambda m: (not m.reachable, -m.winners_announced_on.toordinal(), m.house_manage_no, m.house_type))
+    return matches
+
+
+def summarize_by_notice(matches: Iterable[NoticeMatch]) -> list[NoticeSummary]:
+    """:func:`match_recent_notices` 결과를 단지마다 한 줄로 묶는다. 닿는 단지, 최근 발표 순."""
+    groups: dict[str, list[NoticeMatch]] = {}
+    for match in matches:
+        groups.setdefault(match.house_manage_no, []).append(match)
+
+    def lowest(rows: list[NoticeMatch], residence: str) -> float | None:
+        return min((row.lowest for row in rows if row.residence == residence), default=None)
+
+    summaries = [
+        NoticeSummary(
+            region=rows[0].region,
+            name=rows[0].name,
+            house_manage_no=number,
+            winners_announced_on=rows[0].winners_announced_on,
+            house_types=len({row.house_type for row in rows}),
+            reachable_types=len({row.house_type for row in rows if row.reachable}),
+            lowest_local=lowest(rows, "해당지역"),
+            lowest_gyeonggi=lowest(rows, "기타경기"),
+            lowest_other=lowest(rows, "기타지역"),
+            notice_url=rows[0].notice_url,
+        )
+        for number, rows in groups.items()
+    ]
+    return sorted(
+        summaries, key=lambda s: (not s.reachable_types, -s.winners_announced_on.toordinal(), s.house_manage_no)
+    )
+
+
+def summarize_by_region(matches: Iterable[NoticeMatch]) -> list[RegionMatch]:
+    """:func:`match_recent_notices` 결과를 시·도별 단지 수로 묶는다. 닿는 단지가 많은 곳이 앞에 온다."""
+    seen: dict[str, dict[str, bool]] = {}
+    for match in matches:
+        region = seen.setdefault(match.region, {})
+        region[match.house_manage_no] = region.get(match.house_manage_no, False) or match.reachable
+    rows = [RegionMatch(region, len(notices), sum(notices.values())) for region, notices in seen.items()]
+    return sorted(rows, key=lambda r: (-r.reachable, -r.notices, r.region))
