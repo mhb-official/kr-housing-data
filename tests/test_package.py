@@ -25,6 +25,6 @@ def test_alert_template_installs_this_minor_version():
 
     template = Path(__file__).resolve().parent.parent / "examples" / "github-actions" / "krhousing-alert.yml"
     major, minor = (int(x) for x in kr_housing_data.__version__.split(".")[:2])
-    found = re.search(r"kr-housing-data>=(\d+)\.(\d+),<(\d+)\.(\d+)", template.read_text("utf-8"))
+    found = re.search(r"kr-housing-data>=(\d+)\.(\d+)(?:\.\d+)?,<(\d+)\.(\d+)", template.read_text("utf-8"))
     assert found, "알림 템플릿에 설치 버전 범위가 없습니다"
     assert tuple(map(int, found.groups())) == (major, minor, major, minor + 1)

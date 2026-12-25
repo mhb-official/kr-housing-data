@@ -5,6 +5,29 @@
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-25
+
+### 추가
+- MCP 도구 `get_upcoming_schedule`: 앞으로 며칠 안에 접수일·마감일·당첨자 발표일이 있는 청약홈·LH 공고와 오늘 접수 중인 공고를 찾습니다. "이번 주에 마감하는 서울 아파트"처럼 물어볼 수 있습니다.
+- MCP 도구 `search_cheongyak`에 구·동 이름(`places`), 전용면적(`min_area`·`max_area`), 분양 최고가(`max_price`) 조건. 면적·분양가 조건을 주면 맞는 주택형도 함께 돌려줍니다.
+- `krhousing notify --remind [일]`: 청약 접수일과 당첨자 발표일, LH 접수 마감을 하루 전(최대 14일 전)에 한 번 더 알립니다. APT는 특별공급·1순위·2순위 접수일을 따로 알립니다. 같은 일정은 한 번만 보내고, 날짜가 바뀌면 다시 알립니다. 파이썬에서는 `upcoming_events`를 씁니다.
+- 내 조건으로 고르기: `cheongyak`과 `notify`에 `--place`(구·동 이름), `--min-area`·`--max-area`(전용면적), `--max-price`(분양 최고가). 알림에는 맞는 주택형을 함께 적습니다. 파이썬에서는 `filter_notices`를 씁니다.
+- 달력 파일: `cheongyak`과 `lh`의 `--ics 파일`, 파이썬의 `to_calendar`.
+- `CheongyakNotice.stages`: 특별공급·1순위·2순위(계약취소 재공급은 특별공급·일반공급) 접수 기간. 1순위 날짜가 거주지역마다 다르면 지역별로 나눕니다. `reception_end`는 2순위까지 끝나는 날이라 1순위 마감일과 다릅니다.
+- `LhClient.open_notices`: 게시일과 상관없이 아직 접수가 끝나지 않은 LH 공고.
+- `ApplyhomeClient.house_types_many`: 여러 공고의 주택형을 몇 번의 요청으로 한꺼번에 받습니다.
+
+### 바뀜
+- `krhousing notify` 메시지의 접수 기간 옆에 특별공급·1순위·2순위 날짜를 함께 적습니다.
+
+### 고침
+- 보안: 파이썬 프로그램이 INFO 로그를 켠 채 알림을 보내면 httpx 로그에 텔레그램 봇 토큰과 디스코드·슬랙 웹훅 주소가 남던 문제. 이제 가리고, `Channel`을 출력해도 토큰이 보이지 않습니다.
+- 웹훅 주소 형식이 틀리면 파이썬 오류로 멈추지 않고 무엇이 잘못됐는지 알려 줍니다.
+- MCP 서버: 키가 거부됐을 때 "키가 없습니다"라는 말이 함께 나오지 않습니다.
+- LH가 "서울특별시 외"로 적는 여러 시·도 공고의 `region`을 "서울"이 아니라 "서울 외"로 돌려줍니다.
+- 오피스텔·임대 주택형의 `exclusive_area_m2`를 이름이 아니라 전용면적 칸에서 읽습니다. 소수점 아래가 빠지거나 비어 있던 값이 채워집니다.
+- 날짜를 비웠을 때의 "오늘"을 한국 날짜로 셉니다. 시계가 UTC인 서버나 Docker에서는 한국 시각 오전 9시까지 하루 전으로 계산됐습니다.
+
 ## [0.4.0] - 2026-12-23
 
 ### 추가
@@ -108,7 +131,8 @@
 - 2026-12-14 실제 API로 서비스마다 한 번씩 불러 확인했습니다. 청약홈 월별 통계(`score_stats`, `age_stats`)만 아직 실제 응답으로 확인하지 못했습니다.
 - `apis.data.go.kr`의 키 오류는 JSON·HTTP 403으로 오며 `errMsg`에 영어 코드, `returnAuthMsg`에 한글 문구가 담깁니다. 둘 다 `ServiceKeyError`로 바꿉니다.
 
-[Unreleased]: https://github.com/mhb-official/kr-housing-data/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/mhb-official/kr-housing-data/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/mhb-official/kr-housing-data/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/mhb-official/kr-housing-data/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/mhb-official/kr-housing-data/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/mhb-official/kr-housing-data/compare/v0.2.1...v0.3.0

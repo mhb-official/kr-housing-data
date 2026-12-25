@@ -31,6 +31,24 @@ def test_notices_parse_and_filter_params(make_http):
     assert first.is_open and not notices[1].is_open
 
 
+def test_open_notices_are_found_by_status(make_http, monkeypatch):
+    monkeypatch.setattr("kr_housing_data.lh.client.today_kst", lambda: date(2027, 1, 14))
+
+    def echo(request):
+        body = load("lh_list.json")
+        body[0]["dsSch"][0].update({k: request.url.params[k] for k in ("PAN_ST_DT", "PAN_ED_DT")})
+        return httpx.Response(200, json=body)
+
+    http, server = make_http(echo)
+    found = LhClient(http=http).open_notices(types=iter(["임대", "분양"]), region="경기")
+    assert [n.pan_id for n in found] == ["0000060001"]  # 접수마감은 빼고, 여러 번 나와도 하나로
+    asked = [server.params(i) for i in range(len(server.requests))]
+    assert [(q["PAN_SS"], q["UPP_AIS_TP_CD"]) for q in asked] == [
+        (status, code) for status in ("공고중", "정정공고중", "접수중") for code in ("06", "05")
+    ]
+    assert {(q["PAN_ST_DT"], q["PAN_ED_DT"], q["CNP_CD"]) for q in asked} == {("20240115", "20270114", "41")}
+
+
 def test_date_condition_echo_is_checked(make_http):
     def ignored(_request):
         body = load("lh_list.json")
@@ -70,6 +88,8 @@ def test_merged_gwangju_jeonnam_region():
 
     assert notice_from_row({"PAN_ID": "1", "CNP_CD_NM": "전남광주통합특별시"}).region == "광주·전남"
     assert notice_from_row({"PAN_ID": "2", "CNP_CD_NM": "전라남도"}).region == "전남"
+    assert notice_from_row({"PAN_ID": "3", "CNP_CD_NM": "서울특별시 외"}).region == "서울 외"
+    assert notice_from_row({"PAN_ID": "4", "CNP_CD_NM": "전국"}).region == "전국"
 
 
 @pytest.mark.parametrize("region", ["광주", "전남", "광주·전남", "전남광주통합특별시"])

@@ -26,7 +26,7 @@ def resolve_service_key(service_key: str | None = None) -> str:
     if not key:
         raise ServiceKeyError(
             "공공데이터포털 서비스 키가 없습니다. service_key 인자나 "
-            f"환경변수 {ENV_NAMES[0]}에 넣어 주세요. "
+            f"환경변수 {ENV_NAMES[0]}에 넣어 주세요. 키는 https://www.data.go.kr 에서 활용신청을 하면 받습니다. "
             "(No data.go.kr service key: pass service_key= or set "
             f"{ENV_NAMES[0]}.)"
         )

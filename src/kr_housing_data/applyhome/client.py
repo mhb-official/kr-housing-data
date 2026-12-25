@@ -23,6 +23,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from .. import _parse as p
+from .._clock import today_kst
 from .._http import HttpClient
 from .._key import resolve_service_key
 from ..cache import Cache
@@ -34,6 +35,7 @@ from .models import (
     CompetitionRow,
     HouseType,
     NoticeKind,
+    ReceptionStage,
     RegionScoreStat,
     SpecialSupplyStatus,
     WinningScore,
@@ -77,6 +79,7 @@ SPECIAL_SUPPLY_STATUS = "getAPTSpsplyReqstStus"
 WINNING_SCORE = "getAptLttotPblancScore"
 #: 공고가 이보다 많으면 당첨 가점을 공고마다 부르지 않고 한꺼번에 받는다.
 BULK_SCORES_FROM = 5
+BULK_TYPES_FROM = 5
 #: 거주지역 코드(가점 조회 조건)
 RESIDENCE_CODES = {"해당지역": "01", "기타지역": "02", "기타경기": "03"}
 
@@ -93,6 +96,8 @@ RECEPTION_FIELDS = (
     ("SUBSCRPT_RCEPT_BGNDE", "SUBSCRPT_RCEPT_ENDDE"),
     ("RCEPT_BGNDE", "RCEPT_ENDDE"),
 )
+#: 순위별 접수일을 나눠 적는 거주지역(이름, 칸 이름)
+_RESIDENCES = (("해당지역", "CRSPAREA"), ("기타경기", "ETC_GG"), ("기타지역", "ETC_AREA"))
 _SPECIAL_AREAS = ("CRSPAREA", "CTPRVN", "ETC_AREA")
 _CANCEL_RESUPPLY_COUNTS = (
     "INSTT_RECOMEND_REQ_CNT",
@@ -123,9 +128,35 @@ def month_range(month: str) -> tuple[date, date]:
     return date(year, mon, 1), date(year, mon, monthrange(year, mon)[1])
 
 
-def _reception_span(row: dict[str, Any]) -> tuple[date | None, date | None]:
-    days = [d for pair in RECEPTION_FIELDS for d in (p.to_date(row.get(pair[0])), p.to_date(row.get(pair[1]))) if d]
+def _reception_span(
+    row: dict[str, Any], fields: Iterable[tuple[str, str]] = RECEPTION_FIELDS
+) -> tuple[date | None, date | None]:
+    days = [d for pair in fields for d in (p.to_date(row.get(pair[0])), p.to_date(row.get(pair[1]))) if d]
     return (min(days), max(days)) if days else (None, None)
+
+
+def _stages(row: dict[str, Any]) -> tuple[ReceptionStage, ...]:
+    """특별공급 → 1순위 → 2순위 → 일반공급 순서의 접수 기간. 거주지역마다 날이 다를 때만 지역별로 나눈다."""
+    found: list[ReceptionStage] = []
+
+    def add(name: str, columns: Iterable[tuple[str, str, str]]) -> None:
+        spans: dict[tuple[date, date], list[str]] = {}
+        for residence, first, last in columns:
+            start, end = _reception_span(row, [(first, last)])
+            if start and end:
+                spans.setdefault((start, end), []).append(residence)
+        for (start, end), residences in sorted(spans.items()):
+            label = f"{name} {'·'.join(residences)}" if len(spans) > 1 else name
+            found.append(ReceptionStage(label, start, end))
+
+    add("특별공급", [("", "SPSPLY_RCEPT_BGNDE", "SPSPLY_RCEPT_ENDDE")])
+    for rank in (1, 2):
+        add(
+            f"{rank}순위",
+            [(name, f"GNRL_RNK{rank}_{code}_RCPTDE", f"GNRL_RNK{rank}_{code}_ENDDE") for name, code in _RESIDENCES],
+        )
+    add("일반공급", [("", "GNRL_RCEPT_BGNDE", "GNRL_RCEPT_ENDDE")])
+    return tuple(found)
 
 
 def notice_from_row(row: dict[str, Any], kind: NoticeKind) -> CheongyakNotice:
@@ -164,6 +195,7 @@ def notice_from_row(row: dict[str, Any], kind: NoticeKind) -> CheongyakNotice:
         homepage=p.text(row.get("HMPG_ADRES")),
         notice_url=url,
         raw=dict(row),
+        stages=_stages(row),
     )
 
 
@@ -173,7 +205,8 @@ def house_type_from_row(row: dict[str, Any]) -> HouseType:
         house_manage_no=p.text(row.get("HOUSE_MANAGE_NO")),
         model_no=p.text(row.get("MODEL_NO")),
         house_type=house_type,
-        exclusive_area_m2=p.area_from_house_type(house_type),
+        # 오피스텔·임대는 전용면적 칸이 따로 있다. 이름("119OA")에는 소수점 아래가 없거나 숫자가 아예 없기도 하다.
+        exclusive_area_m2=p.to_float(row.get("EXCLUSE_AR")) or p.area_from_house_type(house_type),
         supply_area_m2=p.to_float(row.get("SUPLY_AR")),
         general_units=p.to_int(row.get("SUPLY_HSHLDCO")),
         special_units=p.to_int(row.get("SPSPLY_HSHLDCO")),
@@ -401,7 +434,7 @@ class ApplyhomeClient:
             start, end = month_range(month)
         if start is None:
             raise ValueError("month 또는 start를 주세요.")
-        end = end or date.today()
+        end = end or today_kst()
         if by not in {"announced", "reception"}:
             raise ValueError("by는 'announced' 또는 'reception'입니다.")
         wanted = [NoticeKind.parse(k) for k in kinds] if kinds else list(NoticeKind)
@@ -453,6 +486,26 @@ class ApplyhomeClient:
             if rows:
                 return [house_type_from_row(row) for row in rows]
         return []
+
+    def house_types_many(self, notices: Iterable[CheongyakNotice]) -> dict[str, list[HouseType]]:
+        """여러 공고의 주택형을 ``{주택관리번호: [HouseType, …]}``로. 자료가 없는 공고는 빈 목록이다.
+
+        한 유형의 공고가 많으면 하나씩 부르지 않고, 가장 작은 번호 이후를 한꺼번에 받아 골라낸다.
+        """
+        numbers: dict[NoticeKind, set[str]] = {}
+        for notice in notices:
+            numbers.setdefault(notice.kind, set()).add(notice.house_manage_no)
+        found: dict[str, list[HouseType]] = {number: [] for group in numbers.values() for number in group}
+        for kind, group in numbers.items():
+            if len(group) <= BULK_TYPES_FROM:
+                for number in sorted(group):
+                    found[number] = self.house_types(number, kind)
+                continue
+            for row in self.rows(_SERVICES[kind].model, {"HOUSE_MANAGE_NO::GTE": min(group)}):
+                house_type = house_type_from_row(row)
+                if house_type.house_manage_no in group:
+                    found[house_type.house_manage_no].append(house_type)
+        return found
 
     # ── 경쟁률 ───────────────────────────────────────────────
     def competition(

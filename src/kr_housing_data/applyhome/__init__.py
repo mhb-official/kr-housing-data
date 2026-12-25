@@ -7,6 +7,7 @@ from .models import (
     CompetitionRow,
     HouseType,
     NoticeKind,
+    ReceptionStage,
     RegionScoreStat,
     SpecialSupplyStatus,
     WinningScore,
@@ -21,6 +22,7 @@ __all__ = [
     "CompetitionRow",
     "HouseType",
     "NoticeKind",
+    "ReceptionStage",
     "SpecialSupplyStatus",
     "month_range",
 ]

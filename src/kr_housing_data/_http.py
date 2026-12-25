@@ -41,16 +41,19 @@ def retry_after_seconds(response: httpx.Response) -> float | None:
     return min(seconds, MAX_RETRY_AFTER)
 
 
-_KEY_IN_TEXT = re.compile(r"(?i)(servicekey=)[^&\s\"'>]+")
+#: 주소에 실리는 비밀값: 서비스 키, 텔레그램 봇 토큰, 디스코드·슬랙 웹훅
+_SECRETS_IN_TEXT = re.compile(
+    r"(?i)(servicekey=)[^&\s\"'>]+|(api\.telegram\.org/bot)[^/\s\"'>]+|(/api/webhooks/|hooks\.slack\.com/)[^\s\"'>]+"
+)
 
 
 def redact(text: str) -> str:
-    """문장 안의 ``serviceKey=…`` 값을 가린다."""
-    return _KEY_IN_TEXT.sub(r"\1***", text)
+    """문장 안의 ``serviceKey=…`` 값과 알림 주소의 토큰을 가린다."""
+    return _SECRETS_IN_TEXT.sub(lambda m: f"{m[1] or m[2] or m[3]}***", text)
 
 
 class _RedactKeyFilter(logging.Filter):
-    """httpx·httpcore 로그에 찍히는 요청 주소에서 서비스 키를 가린다.
+    """httpx·httpcore 로그에 찍히는 요청 주소에서 서비스 키와 알림 토큰을 가린다.
 
     httpx는 INFO 수준에서 ``HTTP Request: GET https://…?serviceKey=…``를 남긴다. MCP SDK처럼 로그를
     INFO로 켜는 프로그램 안에서 쓰면 키가 로그 파일에 그대로 쌓이므로, 기록을 만들 때 가린다.
@@ -250,7 +253,10 @@ class HttpClient:
             raise
         _gateway_error(body)
         if status in (401, 403):
-            raise ServiceKeyError(f"서비스 키가 거부됐습니다({label}, HTTP {status}): {_message(body)}")
+            raise ServiceKeyError(
+                f"서비스 키가 거부됐습니다({label}, HTTP {status}): {_message(body)} "
+                "키와 서비스별 활용신청 승인 여부를 확인하세요."
+            )
         if status != 200:
             raise ApiError(f"API 응답 {status}({label}): {_message(body)}", status_code=status)
         return body

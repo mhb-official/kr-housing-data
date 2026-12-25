@@ -4,6 +4,7 @@ import httpx
 import pytest
 
 from kr_housing_data.applyhome import ApplyhomeClient, NoticeKind, month_range
+from kr_housing_data.applyhome.client import notice_from_row
 from kr_housing_data.errors import ApiError
 
 from .conftest import load
@@ -49,6 +50,59 @@ def test_notices_by_announcement_month_and_region(make_http):
     params = server.params(0)
     assert params["cond[RCRIT_PBLANC_DE::GTE]"] == "2027-01-01"
     assert params["serviceKey"] == "test-key-not-real"
+
+
+def rank(number, residence, first, last=None):
+    name = f"GNRL_RNK{number}_{residence}"
+    return {f"{name}_RCPTDE": f"2027-01-{first}", f"{name}_ENDDE": f"2027-01-{last or first}"}
+
+
+def span(name, first, last=None):
+    return {f"{name}_BGNDE": f"2027-01-{first}", f"{name}_ENDDE": f"2027-01-{last or first}"}
+
+
+@pytest.mark.parametrize(
+    ("row", "expected"),
+    [
+        # 거주지역마다 날이 같으면 나누지 않는다
+        (
+            {
+                **span("SPSPLY_RCEPT", 18),
+                **rank(1, "CRSPAREA", 19),
+                **rank(1, "ETC_GG", 19),
+                **rank(1, "ETC_AREA", 19),
+                **rank(2, "CRSPAREA", 20),
+                **rank(2, "ETC_AREA", 20),
+                **span("RCEPT", 18, 20),
+            },
+            [("특별공급", 18, 18), ("1순위", 19, 19), ("2순위", 20, 20)],
+        ),
+        # 1순위 접수일이 거주지역마다 다르면 지역별로
+        (
+            {
+                **rank(1, "CRSPAREA", 19),
+                **rank(1, "ETC_GG", 20),
+                **rank(1, "ETC_AREA", 20),
+                **rank(2, "CRSPAREA", 21),
+                **rank(2, "ETC_AREA", 21),
+            },
+            [("1순위 해당지역", 19, 19), ("1순위 기타경기·기타지역", 20, 20), ("2순위", 21, 21)],
+        ),
+        # 계약취소 재공급
+        (
+            {**span("SPSPLY_RCEPT", 18), **span("GNRL_RCEPT", 19), **span("SUBSCRPT_RCEPT", 18, 19)},
+            [("특별공급", 18, 18), ("일반공급", 19, 19)],
+        ),
+        # 무순위·오피스텔·임대·임의공급은 나누지 않는다
+        ({**span("SUBSCRPT_RCEPT", 18, 19)}, []),
+        ({}, []),
+    ],
+)
+def test_reception_stages(row, expected):
+    notice = notice_from_row({"HOUSE_MANAGE_NO": "1", **row}, NoticeKind.APT)
+    assert [(s.name, s.start.day, s.end.day) for s in notice.stages] == expected
+    if expected:
+        assert notice.reception_start.day == expected[0][1] and notice.reception_end.day == expected[-1][2]
 
 
 def test_notices_by_reception_includes_older_announcements(make_http):

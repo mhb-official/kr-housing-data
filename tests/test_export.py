@@ -19,6 +19,8 @@ def test_records_and_dataframe(make_http):
     assert "raw" not in records[0]
     assert "raw" in to_records(notices, include_raw=True)[0]
     frame = to_dataframe(notices)
+    assert len(frame.drop_duplicates()) == len(frame)  # 접수 단계 칸이 있어도 중복을 지울 수 있다
+    assert frame["stages"].iloc[0][0].name == "특별공급"
     assert list(frame["house_manage_no"]) == ["2027000011", "2027000012"]
 
 

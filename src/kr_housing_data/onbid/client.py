@@ -16,6 +16,7 @@ from datetime import date
 from typing import Any
 
 from .. import _parse as p
+from .._clock import today_kst
 from .._http import HttpClient
 from .._key import resolve_service_key
 from ..cache import Cache
@@ -260,8 +261,8 @@ class OnbidClient:
         if sigungu:
             params["lctnSggnm"] = sigungu
         if bid_start or bid_end:
-            params["bidPrdYmdStart"] = (bid_start or bid_end or date.today()).strftime("%Y%m%d")
-            params["bidPrdYmdEnd"] = (bid_end or bid_start or date.today()).strftime("%Y%m%d")
+            params["bidPrdYmdStart"] = (bid_start or bid_end or today_kst()).strftime("%Y%m%d")
+            params["bidPrdYmdEnd"] = (bid_end or bid_start or today_kst()).strftime("%Y%m%d")
         if min_price is not None:
             params["lowstBidPrcStart"] = min_price
         if max_price is not None:

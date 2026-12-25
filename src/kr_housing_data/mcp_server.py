@@ -13,8 +13,8 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Iterable
-from datetime import date
-from typing import Any
+from datetime import date, timedelta
+from typing import Any, TypeVar
 
 try:
     from mcp.server.mcpserver import MCPServer
@@ -24,14 +24,18 @@ except ImportError as exc:  # pragma: no cover
     raise ImportError('MCP 서버를 쓰려면 설치가 필요합니다: pip install "kr-housing-data[mcp]"') from exc
 
 from . import __version__
+from ._clock import today_kst
 from ._output import plain
 from .applyhome import ApplyhomeClient, NoticeKind, month_range
 from .cache import MemoryCache
+from .conditions import NoticeFit, filter_notices, matches_place
 from .errors import KrHousingError, ServiceKeyError
 from .export import to_records
 from .lh import LhClient, NoticeType
 from .onbid import OnbidClient
+from .schedule import EVENT_KINDS, ScheduleEvent, events_of, receiving_on
 from .score import (
+    ANNOUNCE_LOOKBACK_DAYS,
     MAX_RECENT_MONTHS,
     calculate_score,
     compare_with_winners,
@@ -41,36 +45,54 @@ from .score import (
     summarize_by_region,
 )
 from .score import homeless_months as count_homeless_months
+from .seen import item_key
 
-KEY_HELP = (
-    "공공데이터포털 서비스 키가 없습니다. https://www.data.go.kr 에서 회원가입 후 쓸 서비스마다 "
+T = TypeVar("T")
+
+KEY_STEPS = (
+    "https://www.data.go.kr 에서 회원가입 후 쓸 서비스마다 "
     "'활용신청'을 하고(청약홈 15098547·15098905·15110812, LH 15058530·15057999, "
     "온비드 15157207·15157247·15157252), 받은 키를 MCP 설정의 환경변수 KR_HOUSING_SERVICE_KEY에 넣어 주세요. "
-    "(No data.go.kr service key. Request access at data.go.kr and set KR_HOUSING_SERVICE_KEY in the MCP config.)"
+    "(Request access at data.go.kr and set KR_HOUSING_SERVICE_KEY in the MCP config.)"
 )
+KEY_HELP = f"공공데이터포털 서비스 키가 없습니다. (No data.go.kr service key.) {KEY_STEPS}"
 INSTRUCTIONS = (
     "한국 공공 주택 데이터 조회 도구입니다. 청약홈(분양 공고·경쟁률·당첨 가점), LH(분양·임대 공고), "
     "온비드(부동산 공매 물건·입찰 결과)를 다룹니다. 금액은 원, 면적은 ㎡, 날짜는 YYYY-MM-DD, 월은 YYYY-MM입니다. "
     '시·도는 서울·경기 같은 짧은 이름이며, 광주·전남은 "광주·전남" 하나로 묶여 나옵니다. '
     "청약 공고를 찾은 뒤 house_manage_no로 주택형·경쟁률·당첨 가점을 더 물어볼 수 있습니다. "
+    "앞으로의 접수일·마감일·당첨자 발표일과 지금 접수 중인 공고는 get_upcoming_schedule로 찾습니다. "
+    "APT는 특별공급·1순위·2순위의 접수일이 서로 다르니(stages), 사용자에게 해당하는 날짜를 골라 알려 주세요. "
     "calculate_cheongyak_score로 사용자의 청약 가점을 계산하고 공고의 과거 당첨 가점과 비교할 수 있습니다. "
     "find_notices_for_score는 그 가점이 최근 어느 지역, 어느 단지의 최저 당첨 가점에 닿았는지 찾습니다."
 )
 READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True)
 DEFAULT_LIMIT = 100
+#: 일정을 미리 볼 수 있는 최대 날수. LH 상시모집은 마감이 1년 뒤이기도 하다.
+MAX_SCHEDULE_DAYS = 365
+#: 일정 도구가 돌려주는 칸. 여러 공고를 한꺼번에 주므로 일정과 조건을 확인하는 데 쓰는 것만 둔다.
+SCHEDULE_FIELDS = (
+    *("house_manage_no", "pan_id", "name", "kind", "house_secd_name", "type_name", "detail_type_name"),
+    *("region", "address", "total_units", "status", "posted_on", "closes_on", "reception_start", "reception_end"),
+    *("stages", "winners_announced_on", "notice_url", "detail_url"),
+)
+HOUSE_TYPE_FIELDS = ("house_type", "exclusive_area_m2", "top_price_won", "general_units", "special_units")
 
 
 def _period(month: str | None, start: str | None, end: str | None) -> tuple[date, date]:
     if month:
         return month_range(month)
     if start:
-        return date.fromisoformat(start), date.fromisoformat(end) if end else date.today()
+        return date.fromisoformat(start), date.fromisoformat(end) if end else today_kst()
     raise ValueError("month(YYYY-MM) 또는 start(YYYY-MM-DD)를 주세요.")
 
 
 def _result(items: Iterable[Any], limit: int | None = None, *, partial: bool = False) -> dict[str, Any]:
     """``partial``: 클라이언트가 이미 ``limit + 1``건까지만 받아 온 경우. 그때 잘렸으면 전체 건수를 모르므로 None."""
-    records = plain(to_records(list(items)))
+    return _page(plain(to_records(list(items))), limit, partial=partial)
+
+
+def _page(records: list[dict[str, Any]], limit: int | None, *, partial: bool = False) -> dict[str, Any]:
     total: int | None = len(records)
     if limit is not None:
         records = records[: max(limit, 0)]
@@ -78,6 +100,51 @@ def _result(items: Iterable[Any], limit: int | None = None, *, partial: bool = F
     if partial and truncated:
         total = None
     return {"count": len(records), "total": total, "truncated": truncated, "items": records}
+
+
+def _notice_record(fit: NoticeFit, *, by_house_type: bool) -> dict[str, Any]:
+    """공고 한 건. 면적·분양가 조건이 있었으면 맞는 주택형을 ``house_types``에 넣는다."""
+    record = to_records([fit.notice])[0]
+    if by_house_type:
+        record["house_types"] = [{name: getattr(t, name) for name in HOUSE_TYPE_FIELDS} for t in fit.house_types]
+    return record
+
+
+def _receiving(notice: Any, today: date) -> bool:
+    """오늘 접수를 받는지. LH 목록에는 접수 시작일이 없어 상태(접수중)로 본다."""
+    return notice.status == "접수중" if hasattr(notice, "pan_id") else receiving_on(notice, today)
+
+
+def _upcoming(notices: Iterable[Any], *, today: date, days: int, event: str | None) -> dict[str, list[ScheduleEvent]]:
+    """``{공고 키: 기간 안의 일정들}``.
+
+    ``event``가 없으면 오늘 접수 중인데 마감이 기간 밖인 공고도 다음 일정과 함께 넣는다.
+    """
+    last = today + timedelta(days=days)
+    found: dict[str, list[ScheduleEvent]] = {}
+    for notice in notices:
+        ahead = [e for e in events_of(notice) if e.on >= today]
+        due = [e for e in ahead if e.on <= last and (not event or event in e.kinds)]
+        if not due and not event and _receiving(notice, today):
+            due = ahead[:1]
+        if due:
+            found[item_key(notice)] = due
+    return found
+
+
+def _schedule_sources(source: str | None, *, cheongyak_only: bool, lh_only: bool) -> list[str]:
+    """일정을 볼 곳. 한쪽 공고에만 있는 조건을 주면 그쪽만 보고, 고른 곳과 맞지 않으면 오류로 알린다."""
+    if source:
+        if source not in ("cheongyak", "lh"):
+            raise ValueError('source는 "cheongyak"(청약홈) 또는 "lh"입니다.')
+        if source == "lh" and cheongyak_only:
+            raise ValueError("kind, min_area, max_area, max_price는 청약홈 공고에만 쓸 수 있습니다.")
+        if source == "cheongyak" and lh_only:
+            raise ValueError("lh_type은 LH 공고에만 쓸 수 있습니다.")
+        return [source]
+    if cheongyak_only != lh_only:
+        return ["cheongyak" if cheongyak_only else "lh"]
+    return ["cheongyak", "lh"]
 
 
 def build_server(
@@ -89,6 +156,20 @@ def build_server(
     """MCP 서버를 만든다. 테스트에서는 클라이언트를 만드는 함수를 바꿔 넣는다."""
     cache = MemoryCache(ttl=600)
 
+    def call(factory: Callable[[], Any] | None, cls: type, work: Callable[[Any], Iterable[T]]) -> list[T]:
+        """클라이언트를 열어 ``work``를 돌리고, 오류는 AI가 읽을 수 있는 문구(ToolError)로 바꾼다."""
+        try:
+            client = factory() if factory else cls(cache=cache)
+        except ServiceKeyError:
+            raise ToolError(KEY_HELP) from None
+        try:
+            with client:
+                return list(work(client))
+        except ServiceKeyError as exc:
+            raise ToolError(f"{exc} 키를 새로 받는 방법: {KEY_STEPS}") from None
+        except (KrHousingError, ValueError) as exc:
+            raise ToolError(str(exc)) from None
+
     def use(
         factory: Callable[[], Any] | None,
         cls: type,
@@ -97,18 +178,7 @@ def build_server(
         *,
         partial: bool = False,
     ) -> dict[str, Any]:
-        """클라이언트를 열어 ``work``를 돌리고, 오류는 AI가 읽을 수 있는 문구(ToolError)로 바꾼다."""
-        try:
-            client = factory() if factory else cls(cache=cache)
-        except ServiceKeyError:
-            raise ToolError(KEY_HELP) from None
-        try:
-            with client:
-                return _result(work(client), limit, partial=partial)
-        except ServiceKeyError as exc:
-            raise ToolError(f"{exc} {KEY_HELP}") from None
-        except (KrHousingError, ValueError) as exc:
-            raise ToolError(str(exc)) from None
+        return _result(call(factory, cls, work), limit, partial=partial)
 
     server = MCPServer(name="kr-housing-data", version=__version__, instructions=INSTRUCTIONS)
 
@@ -118,20 +188,143 @@ def build_server(
         region: str | None = None,
         kind: str | None = None,
         by: str = "announced",
+        places: list[str] | None = None,
+        min_area: float | None = None,
+        max_area: float | None = None,
+        max_price: int | None = None,
         limit: int = DEFAULT_LIMIT,
     ) -> dict[str, Any]:
-        """청약홈 분양 공고를 찾습니다.
+        """청약홈 분양 공고를 찾습니다. 앞으로의 접수 일정은 get_upcoming_schedule이 더 알맞습니다.
 
         month: 조회할 달(YYYY-MM). region: 시·도(서울, 경기 …). kind: apt(APT), remainder(무순위·잔여세대),
         officetel(오피스텔·도시형), rental(공공지원 민간임대), optional(임의공급) 중 하나, 비우면 전체.
         by: announced(모집공고일이 그 달) 또는 reception(접수 기간이 그 달과 겹침).
+        places: 주소나 이름에서 찾을 구·동 이름 목록(예: ["강남구", "송파구"]). 하나라도 맞으면 나옵니다.
+        min_area, max_area: 전용면적(㎡). max_area 84는 84.99㎡까지 포함합니다.
+        max_price: 분양 최고가 상한(원). 15억 원이면 1500000000.
+        면적이나 분양가 조건을 주면 맞는 주택형을 공고마다 house_types에 넣습니다. 비어 있으면 주택형 자료가 없어
+        조건을 확인하지 못한 공고입니다.
+        결과의 stages는 특별공급·1순위·2순위의 접수 기간이고, reception_end는 2순위까지 모두 끝나는 날입니다.
         """
-        return use(
-            applyhome,
-            ApplyhomeClient,
-            lambda c: c.notices(month=month, region=region, kinds=[NoticeKind.parse(kind)] if kind else None, by=by),
-            limit,
-        )
+        by_house_type = any(v is not None for v in (min_area, max_area, max_price))
+
+        def work(client: ApplyhomeClient) -> list[NoticeFit]:
+            found = client.notices(month=month, region=region, kinds=[NoticeKind.parse(kind)] if kind else None, by=by)
+            return filter_notices(
+                client, found, places=places or [], min_area=min_area, max_area=max_area, max_price=max_price
+            )
+
+        fits = call(applyhome, ApplyhomeClient, work)
+        return _page(plain([_notice_record(fit, by_house_type=by_house_type) for fit in fits]), limit)
+
+    @server.tool(annotations=READ_ONLY)
+    def get_upcoming_schedule(
+        days: int = 7,
+        region: str | None = None,
+        event: str | None = None,
+        source: str | None = None,
+        kind: str | None = None,
+        lh_type: str | None = None,
+        places: list[str] | None = None,
+        min_area: float | None = None,
+        max_area: float | None = None,
+        max_price: int | None = None,
+        limit: int = 50,
+    ) -> dict[str, Any]:
+        """오늘(한국 날짜)부터 며칠 안에 접수일·마감일·당첨자 발표일이 있는 청약홈과 LH 공고를 찾습니다.
+
+        "이번 주에 마감하는 곳", "지금 넣을 수 있는 아파트"처럼 앞으로의 일정을 물을 때 씁니다.
+        days: 오늘부터 며칠 뒤까지(0~365). 지금 접수 중인 곳만 찾을 때는 0.
+        region: 시·도(서울, 경기 …). 구·동 이름은 places에 넣습니다.
+        event: start(접수를 시작하는 날), end(접수를 마감하는 날), winners(당첨자 발표) 중 하나, 비우면 전부.
+        하루만 받는 접수일은 start와 end 둘 다에 나옵니다.
+        source: cheongyak(청약홈) 또는 lh, 비우면 둘 다. kind: 청약홈 공고 유형(search_cheongyak과 같음).
+        lh_type: 토지, 분양, 임대, 주거복지, 상가, 신혼희망타운. 비우면 토지·상가를 뺀 주택 공고만 봅니다.
+        places, min_area, max_area, max_price: search_cheongyak과 같은 조건. kind와 면적·분양가 조건은 청약홈에만 있어,
+        source를 비우고 그 조건을 주면 청약홈만 봅니다.
+
+        items는 공고마다 한 건이고 가까운 일정부터입니다. events는 그 공고의 일정(date, days_left, label)입니다.
+        APT는 특별공급·1순위·2순위 접수일이 다르니 label과 stages를 보고 사용자에게 맞는 날짜를 알려 주세요.
+        receiving_today는 오늘 접수를 받는 공고인지입니다. event를 비우면 그런 공고는 마감이 멀어도 나옵니다.
+        LH 목록에는 주소와 접수 시작일이 없어, LH는 접수 마감일만 나오고 places는 공고 제목에서만 찾습니다.
+        LH의 region이 "서울 외"나 "전국"이면 여러 시·도에서 함께 모집하는 공고입니다.
+        truncated가 true면 먼 일정이 잘린 것이니, 조건을 좁히거나 limit을 늘려 다시 찾아 주세요.
+        errors에 내용이 있으면 그 기관은 조회하지 못한 것이니, 결과가 전부가 아니라고 알려 주세요.
+        하루 중 접수 시간은 자료에 없고 정정 공고로 날짜가 바뀔 수 있으니, 접수 전에 모집공고문을 확인하게 해 주세요.
+        """
+        today = today_kst()
+        by_house_type = any(v is not None for v in (min_area, max_area, max_price))
+        try:
+            if not 0 <= days <= MAX_SCHEDULE_DAYS:
+                raise ValueError(f"days는 0~{MAX_SCHEDULE_DAYS}입니다.")
+            if event and event not in EVENT_KINDS:
+                raise ValueError(f"event는 {', '.join(EVENT_KINDS)} 중 하나입니다.")
+            sources = _schedule_sources(source, cheongyak_only=bool(kind) or by_house_type, lh_only=bool(lh_type))
+        except ValueError as exc:
+            raise ToolError(str(exc)) from None
+
+        def row(source: str, notice: Any, record: dict[str, Any], events: list[ScheduleEvent]) -> dict[str, Any]:
+            return {
+                "source": source,
+                "receiving_today": _receiving(notice, today),
+                "events": [{"date": e.on, "days_left": (e.on - today).days, "label": e.label} for e in events],
+                **{name: record[name] for name in SCHEDULE_FIELDS if name in record},
+            }
+
+        def from_applyhome(client: ApplyhomeClient) -> list[dict[str, Any]]:
+            found = client.notices(
+                start=today - timedelta(days=ANNOUNCE_LOOKBACK_DAYS),
+                end=today + timedelta(days=days),
+                kinds=[NoticeKind.parse(kind)] if kind else None,
+                region=region,
+            )
+            events = _upcoming(found, today=today, days=days, event=event)
+            fits = filter_notices(
+                client,
+                [n for n in found if item_key(n) in events],
+                places=places or [],
+                min_area=min_area,
+                max_area=max_area,
+                max_price=max_price,
+            )
+            rows = []
+            for fit in fits:
+                record = _notice_record(fit, by_house_type=by_house_type)
+                item = row("cheongyak", fit.notice, record, events[item_key(fit.notice)])
+                if by_house_type:
+                    item["house_types"] = record["house_types"]
+                rows.append(item)
+            return rows
+
+        def from_lh(client: LhClient) -> list[dict[str, Any]]:
+            found = client.open_notices(types=[NoticeType.parse(lh_type)] if lh_type else None, region=region)
+            if not lh_type:
+                found = [n for n in found if n.type not in (NoticeType.LAND, NoticeType.COMMERCIAL)]
+            found = [n for n in found if matches_place(n, places or [])]
+            events = _upcoming(found, today=today, days=days, event=event)
+            return [row("lh", n, to_records([n])[0], events[item_key(n)]) for n in found if item_key(n) in events]
+
+        items: list[dict[str, Any]] = []
+        failed: dict[str, str] = {}
+        for name in sources:
+            try:
+                if name == "cheongyak":
+                    items += call(applyhome, ApplyhomeClient, from_applyhome)
+                else:
+                    items += call(lh, LhClient, from_lh)
+            except ToolError as exc:
+                failed["청약홈" if name == "cheongyak" else "LH"] = str(exc)
+        errors = [f"{label}: {reason}" for label, reason in failed.items()]
+        if len(failed) == len(sources):
+            # 키가 없을 때처럼 까닭이 같으면 한 번만 적는다.
+            raise ToolError(" / ".join(errors) if len(set(failed.values())) > 1 else next(iter(failed.values())))
+        items.sort(key=lambda item: item["events"][0]["date"])
+        return {
+            "today": today.isoformat(),
+            "until": (today + timedelta(days=days)).isoformat(),
+            "errors": errors,
+            **_page(plain(items), limit),
+        }
 
     @server.tool(annotations=READ_ONLY)
     def get_house_types(house_manage_no: str, kind: str | None = None) -> dict[str, Any]:
@@ -203,7 +396,7 @@ def build_server(
         모집공고문으로 확인해야 합니다.
         """
         try:
-            base = date.fromisoformat(on) if on else date.today()
+            base = date.fromisoformat(on) if on else today_kst()
 
             def months(count: int | None, since: str | None, name: str) -> int | None:
                 if count is not None and since is not None:

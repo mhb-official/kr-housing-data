@@ -38,6 +38,16 @@ _KIND_ALIASES: dict[NoticeKind, tuple[str, ...]] = {
 
 
 @dataclass(frozen=True)
+class ReceptionStage:
+    """접수 단계 하나와 그 기간."""
+
+    #: ``특별공급``, ``1순위``, ``2순위``, ``일반공급``. 거주지역마다 날이 다르면 ``1순위 해당지역``처럼 나눈다.
+    name: str
+    start: date
+    end: date
+
+
+@dataclass(frozen=True)
 class CheongyakNotice:
     """분양 공고 한 건(``ApplyhomeInfoDetailSvc``의 상세 행).
 
@@ -68,6 +78,9 @@ class CheongyakNotice:
     homepage: str
     notice_url: str  #: 청약홈 공고 상세 주소
     raw: dict[str, Any] = field(repr=False, compare=False)
+    #: 특별공급·1순위·2순위처럼 나눠 받는 접수 기간. APT의 ``reception_end``는 2순위 마지막 날이라, 1순위로 넣을
+    #: 사람은 여기서 자기 날짜를 봐야 한다. 나누지 않는 유형(오피스텔·임의공급 등)은 비어 있다.
+    stages: tuple[ReceptionStage, ...] = ()
 
     def receives_on(self, day: date) -> bool:
         return bool(self.reception_start and self.reception_end and self.reception_start <= day <= self.reception_end)
@@ -80,7 +93,7 @@ class HouseType:
     house_manage_no: str
     model_no: str
     house_type: str  #: 주택형 원문(``084.9904A``)
-    exclusive_area_m2: float | None  #: 주택형에서 읽은 전용면적(㎡)
+    exclusive_area_m2: float | None  #: 전용면적(㎡). 전용면적 칸이 없는 유형은 주택형에서 읽는다
     supply_area_m2: float | None  #: 공급면적(㎡)
     general_units: int | None  #: 일반공급 세대수
     special_units: int | None  #: 특별공급 세대수

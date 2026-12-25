@@ -7,6 +7,8 @@
     krhousing lh --month 2027-01 --type 임대 --region 경기
     krhousing onbid --region 서울 --month 2027-01 --limit 20
     krhousing notify --seen seen.json --region 서울     # 새 공고를 텔레그램·디스코드·슬랙으로
+    krhousing notify --seen seen.json --remind --place 강남구 --max-area 84   # 접수·발표 하루 전에도
+    krhousing cheongyak --region 서울 --month 2027-01 --ics 청약.ics          # 달력 파일
     krhousing score --birth 1990-05-01 --married 2019-03-02 --dependents 2 --account-since 2014-06-10
 
 서비스 키는 ``--service-key`` 또는 환경변수 ``KR_HOUSING_SERVICE_KEY``로 넣는다.
@@ -27,11 +29,21 @@ from . import __version__
 from ._output import plain, render
 from .applyhome import ApplyhomeClient, NoticeKind, month_range
 from .cache import FileCache
+from .conditions import filter_notices, matches_place
 from .errors import KrHousingError
 from .lh import LhClient, NoticeType
-from .notify import NotifyError, build_messages, channels_from_env, send
+from .notify import (
+    NotifyError,
+    build_event_messages,
+    build_messages,
+    channels_from_env,
+    format_house_types,
+    send,
+)
 from .onbid import OnbidClient
+from .schedule import ScheduleEvent, to_calendar, today_kst, upcoming_events
 from .score import (
+    ANNOUNCE_LOOKBACK_DAYS,
     MAX_RECENT_MONTHS,
     CheongyakScore,
     NoticeMatch,
@@ -44,10 +56,11 @@ from .score import (
     summarize_by_notice,
     summarize_by_region,
 )
-from .seen import SeenStore
+from .seen import SeenStore, item_key
 
 SOURCE_LABELS = {"cheongyak": "청약홈", "lh": "LH", "onbid": "온비드"}
 ONBID_NOTIFY_LIMIT = 500
+MAX_REMIND_DAYS = 14
 
 
 def _positive_int(value: str) -> int:
@@ -55,6 +68,34 @@ def _positive_int(value: str) -> int:
     if number <= 0:
         raise argparse.ArgumentTypeError("1 이상이어야 합니다.")
     return number
+
+
+def _remind_days(value: str) -> int:
+    number = int(value)
+    if not 0 <= number <= MAX_REMIND_DAYS:
+        raise argparse.ArgumentTypeError(f"0~{MAX_REMIND_DAYS}일로 적어 주세요.")
+    return number
+
+
+def _add_conditions(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--place",
+        action="append",
+        metavar="글자",
+        help="주소·이름에 든 글자(강남구, 고덕동 …). 여러 번 주면 하나라도 맞는 것. LH는 주소가 없어 공고명에서만 찾음",
+    )
+    parser.add_argument("--min-area", type=float, metavar="㎡", help="청약: 전용면적 하한")
+    parser.add_argument("--max-area", type=float, metavar="㎡", help="청약: 전용면적 상한(84는 84.99㎡도 포함)")
+    parser.add_argument("--max-price", type=int, metavar="원", help="청약: 분양 최고가 상한")
+
+
+def _conditions(args: argparse.Namespace) -> dict[str, Any]:
+    return {
+        "places": args.place or [],
+        "min_area": args.min_area,
+        "max_area": args.max_area,
+        "max_price": args.max_price,
+    }
 
 
 def _date(value: str) -> date:
@@ -68,7 +109,7 @@ def _period(args: argparse.Namespace) -> tuple[date, date]:
     if getattr(args, "month", None):
         return month_range(args.month)
     if getattr(args, "start", None):
-        return args.start, args.end or date.today()
+        return args.start, args.end or today_kst()
     raise SystemExit("--month 또는 --start를 주세요.")
 
 
@@ -182,6 +223,7 @@ def build_parser() -> argparse.ArgumentParser:
         default="announced",
         help="announced: 모집공고일 기준, reception: 접수 기간 기준",
     )
+    _add_conditions(c)
 
     t = sub.add_parser("types", parents=[common], help="청약홈 공고의 주택형별 공급·분양가")
     t.add_argument("house_manage_no")
@@ -224,6 +266,9 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--region")
     r.add_argument("--limit", type=_positive_int, default=100)
 
+    for dated in (c, lh):
+        dated.add_argument("--ics", metavar="FILE", help="접수·발표 일정을 달력 앱에서 여는 파일(.ics)로도 저장")
+
     for listing in (c, lh, o, r):
         listing.add_argument(
             "--only-new",
@@ -255,6 +300,16 @@ def build_parser() -> argparse.ArgumentParser:
     n.add_argument("--onbid-usage", help="온비드 용도(주거용건물, 토지, 상가용및업무용건물 …)")
     n.add_argument("--onbid-usage-detail", help="온비드 세부 용도(아파트, 다세대주택 …)")
     n.add_argument("--onbid-max-price", type=int, help="온비드 최저입찰가 상한(원)")
+    _add_conditions(n)
+    n.add_argument(
+        "--remind",
+        type=_remind_days,
+        nargs="?",
+        const=1,
+        metavar="일",
+        help="청약 접수일(특별공급·1순위·2순위)과 당첨자 발표일, LH 접수 마감을 며칠 전부터 한 번 더 알림"
+        f"(숫자를 빼면 하루 전, 최대 {MAX_REMIND_DAYS})",
+    )
     n.add_argument("--max-items", type=_positive_int, default=30, help="한 번에 자세히 보낼 최대 건수(넘으면 건수만)")
     n.add_argument("--send-first-run", action="store_true", help="처음 실행에도 지금 있는 항목을 모두 보낸다")
     n.add_argument("--dry-run", action="store_true", help="보내지 않고 화면에만 출력하며, 기록도 남기지 않는다")
@@ -301,7 +356,8 @@ def run(args: argparse.Namespace) -> list[Any]:
             if cmd == "cheongyak":
                 start, end = _period(args)
                 kinds = [NoticeKind.parse(k) for k in args.kind] if args.kind else None
-                return client.notices(start=start, end=end, kinds=kinds, region=args.region, by=args.by)
+                found = client.notices(start=start, end=end, kinds=kinds, region=args.region, by=args.by)
+                return [fit.notice for fit in filter_notices(client, found, **_conditions(args))]
             if cmd == "types":
                 return client.house_types(args.house_manage_no, args.kind)
             if cmd == "competition":
@@ -333,32 +389,70 @@ def run(args: argparse.Namespace) -> list[Any]:
         return client.bid_results(start, end, region=args.region, limit=args.limit)
 
 
-def _collect(args: argparse.Namespace) -> tuple[list[Any], list[str]]:
-    """notify가 볼 곳마다 항목을 모은다. 한 곳이 실패해도 나머지는 계속한다."""
+@dataclasses.dataclass
+class _Collected:
+    fresh: list[Any] = dataclasses.field(default_factory=list)  #: 처음 보는 항목
+    events: list[ScheduleEvent] = dataclasses.field(default_factory=list)  #: 아직 알리지 않은 다가오는 일정
+    notes: dict[str, str] = dataclasses.field(default_factory=dict)  #: 항목 키 → 맞는 주택형 한 줄
+    errors: list[str] = dataclasses.field(default_factory=list)
+
+
+def _event_key(event: ScheduleEvent) -> str:
+    return event.key
+
+
+def _collect(args: argparse.Namespace, store: SeenStore) -> _Collected:
+    """notify가 볼 곳마다 새 항목과 다가오는 일정을 모은다. 한 곳이 실패해도 나머지는 계속한다."""
     options: dict[str, Any] = {"service_key": args.service_key}
     if args.cache_dir:
         options["cache"] = FileCache(args.cache_dir)
-    today = date.today()
+    today = today_kst()
     since = today - timedelta(days=args.days)
-    items: list[Any] = []
-    errors: list[str] = []
+    # 접수·발표는 공고가 올라온 지 한참 뒤에 있다. 일정을 볼 때는 더 앞의 공고부터 받는다.
+    first = since if args.remind is None else min(since, today - timedelta(days=ANNOUNCE_LOOKBACK_DAYS))
+    places = args.place or []
+    out = _Collected()
+
+    def due(items: list[Any]) -> list[ScheduleEvent]:
+        if args.remind is None:
+            return []
+        return store.new(upcoming_events(items, today=today, days=args.remind), _event_key)
+
     for source in dict.fromkeys(args.source or ["cheongyak", "lh"]):
         try:
             if source == "cheongyak":
                 kinds = [NoticeKind.parse(k) for k in args.kind] if args.kind else None
                 with ApplyhomeClient(**options) as applyhome:
                     # 모집공고일이 며칠 뒤로 잡혀 먼저 올라오는 공고도 잡도록 끝을 조금 넉넉히 둔다.
-                    items += applyhome.notices(
-                        start=since, end=today + timedelta(days=7), kinds=kinds, region=args.region
+                    found = applyhome.notices(
+                        start=first,
+                        end=today + timedelta(days=max(7, args.remind or 0)),
+                        kinds=kinds,
+                        region=args.region,
                     )
+                    fresh = store.new(n for n in found if n.announced_on and n.announced_on >= since)
+                    events = due(found)
+                    # 보낼 공고만 주택형을 조회한다.
+                    wanted = {item_key(n): n for n in [*fresh, *(e.item for e in events)]}
+                    fits = {
+                        item_key(fit.notice): fit
+                        for fit in filter_notices(applyhome, wanted.values(), **_conditions(args))
+                    }
+                out.fresh += [n for n in fresh if item_key(n) in fits]
+                out.events += [e for e in events if item_key(e.item) in fits]
+                out.notes.update({k: format_house_types(f.house_types) for k, f in fits.items() if f.house_types})
             elif source == "lh":
                 types = [NoticeType.parse(t) for t in args.lh_type] if args.lh_type else None
                 with LhClient(**options) as lh:
-                    items += lh.notices(since, today, types=types, region=args.region)
+                    posted = lh.notices(since, today, types=types, region=args.region)
+                    # 몇 달 전에 올라와 이제 마감하는 공고가 많아, 일정은 열려 있는 공고 전부에서 찾는다.
+                    still_open = [] if args.remind is None else lh.open_notices(types=types, region=args.region)
+                out.fresh += store.new(n for n in posted if matches_place(n, places))
+                out.events += due([n for n in still_open if matches_place(n, places)])
             else:
                 # 새로 나온 공매 물건은 입찰이 앞으로 30일 안에 열리는 것들 사이에 있다.
                 with OnbidClient(**options) as onbid:
-                    found = onbid.items(
+                    lots = onbid.items(
                         region=args.region,
                         property_types=args.onbid_type,
                         bid_start=today,
@@ -368,43 +462,64 @@ def _collect(args: argparse.Namespace) -> tuple[list[Any], list[str]]:
                         max_price=args.onbid_max_price,
                         limit=ONBID_NOTIFY_LIMIT + 1,
                     )
-                if len(found) > ONBID_NOTIFY_LIMIT:
-                    found = found[:ONBID_NOTIFY_LIMIT]
+                if len(lots) > ONBID_NOTIFY_LIMIT:
+                    lots = lots[:ONBID_NOTIFY_LIMIT]
                     print(
                         f"알림: 온비드 물건이 {ONBID_NOTIFY_LIMIT}건을 넘어 앞 {ONBID_NOTIFY_LIMIT}건만 봤습니다. "
                         "--region, --onbid-usage, --onbid-max-price로 조건을 좁혀 주세요.",
                         file=sys.stderr,
                     )
-                items += found
+                out.fresh += store.new(lot for lot in lots if matches_place(lot, places))
         except (KrHousingError, ValueError) as exc:
-            errors.append(f"{SOURCE_LABELS[source]}: {exc}")
-    return items, errors
+            out.errors.append(f"{SOURCE_LABELS[source]}: {exc}")
+    return out
+
+
+def _check_notify(args: argparse.Namespace) -> None:
+    """볼 곳과 맞지 않아 아무 효과가 없는 조건을 조용히 넘기지 않는다."""
+    sources = set(args.source or ["cheongyak", "lh"])
+    if "cheongyak" not in sources and any(v is not None for v in (args.min_area, args.max_area, args.max_price)):
+        raise ValueError("--min-area, --max-area, --max-price는 청약홈 공고에만 쓸 수 있습니다(--source cheongyak).")
+    if args.remind is not None and sources == {"onbid"}:
+        raise ValueError("--remind는 청약홈과 LH 공고에만 쓸 수 있습니다.")
 
 
 def notify(args: argparse.Namespace) -> int:
     try:
+        _check_notify(args)
         first_run = not Path(args.seen).expanduser().exists()
         store = SeenStore(args.seen)
         channels = [] if args.dry_run else channels_from_env()
     except (KrHousingError, ValueError, OSError) as exc:
         print(f"오류: {exc}", file=sys.stderr)
         return 1
-    items, errors = _collect(args)
-    for error in errors:
+    found = _collect(args, store)
+    fresh, events = found.fresh, found.events
+    for error in found.errors:
         print(f"오류({error})", file=sys.stderr)
-    if errors and not items:
+    if found.errors and not (fresh or events):
         return 1
-    fresh = store.new(items)
     skip_first = first_run and not args.send_first_run
 
     def texts(limit: int) -> list[str]:
+        messages: list[str] = []
         if skip_first:
             skipped = f"지금 올라와 있는 {len(fresh)}건은 건너뛰고, " if fresh else ""
-            return [f"kr-housing-data 알림을 시작했습니다. {skipped}다음 실행부터 새로 올라온 것만 보냅니다."]
-        return build_messages(fresh, limit=limit, max_items=args.max_items) if fresh else []
+            messages.append(f"kr-housing-data 알림을 시작했습니다. {skipped}다음 실행부터 새로 올라온 것만 보냅니다.")
+        # 다가오는 일정은 놓치면 안 되므로 처음 실행에도 보낸다.
+        if events:
+            messages += build_event_messages(
+                events, today=today_kst(), limit=limit, max_items=args.max_items, notes=found.notes
+            )
+        # 방금 일정으로 자세히 적은 공고는 새 공고로 또 적지 않는다.
+        detailed = {item_key(e.item) for e in sorted(events, key=lambda e: e.on)[: args.max_items]}
+        posted = [item for item in fresh if item_key(item) not in detailed]
+        if posted and not skip_first:
+            messages += build_messages(posted, limit=limit, max_items=args.max_items, notes=found.notes)
+        return messages
 
-    if not fresh and not skip_first:
-        print("새로 올라온 항목이 없습니다.")
+    if not fresh and not events and not skip_first:
+        print("새로 올라온 항목이 없습니다." if args.remind is None else "새로 올라온 항목과 다가오는 일정이 없습니다.")
     try:
         if not channels:
             for text in texts(4000):
@@ -414,11 +529,12 @@ def notify(args: argparse.Namespace) -> int:
                 send(channel, messages)
         if not args.dry_run:
             store.mark(fresh)
+            store.mark(events, _event_key)
     except (NotifyError, OSError) as exc:
         # 보내지 못했으면 기록하지 않는다. 다음 실행에서 다시 보낸다.
         print(f"오류: {exc}", file=sys.stderr)
         return 1
-    return 1 if errors else 0
+    return 1 if found.errors else 0
 
 
 SCORE_COLUMNS = [("item", "항목"), ("value", "입력"), ("points", "점수"), ("max", "상한")]
@@ -459,7 +575,7 @@ MATCH_COLUMNS = [
 
 def _print_recent(args: argparse.Namespace, result: CheongyakScore, matches: list[NoticeMatch]) -> None:
     place = args.region or "전국"
-    end = args.on or date.today()
+    end = args.on or today_kst()
     print(f"\n최근 {args.recent}개월 {place} APT 당첨 가점과 비교 (내 가점 {result.total}점)")
     print(f"당첨자 발표일 {months_ago(end, args.recent)} ~ {end} · 최대 {MAX_RECENT_MONTHS}개월까지 볼 수 있습니다.\n")
     if not matches:
@@ -500,7 +616,7 @@ def _months(months: int | None, since: date | None, on: date, name: str, *, requ
 
 def score(args: argparse.Namespace) -> int:
     try:
-        on = args.on or date.today()
+        on = args.on or today_kst()
         if args.homeless_months is not None and args.birth is not None:
             raise ValueError("--homeless-months와 --birth 중 하나만 주세요.")
         if args.homeless_months is not None:
@@ -589,6 +705,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         return score(args)
     try:
         results = run(args)
+        if getattr(args, "ics", None):
+            calendar = to_calendar(results)
+            with open(Path(args.ics).expanduser(), "w", encoding="utf-8", newline="") as fh:
+                fh.write(calendar)
+            print(f"달력 파일을 저장했습니다: {args.ics} (공고 {len(results)}건)", file=sys.stderr)
         if getattr(args, "only_new", None):
             results = SeenStore(args.only_new).filter_new(results)
     except (KrHousingError, ValueError, OSError) as exc:

@@ -21,6 +21,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, timedelta
 
+from ._clock import today_kst
 from .applyhome import ApplyhomeClient, NoticeKind
 from .applyhome.models import WinningScore
 
@@ -287,7 +288,7 @@ def match_recent_notices(
             f"기간은 1~{MAX_RECENT_MONTHS}개월까지 볼 수 있습니다(받은 값: {months}). "
             "더 오래된 당첨 가점은 지금과 차이가 커서 비교하지 않습니다."
         )
-    end = until or date.today()
+    end = until or today_kst()
     start = months_ago(end, months)
     notices = {
         n.house_manage_no: n

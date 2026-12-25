@@ -10,7 +10,7 @@ Please report security issues privately via **Security → Report a vulnerabilit
 ## 서비스 키를 지키는 방법
 
 - 키는 환경변수 `KR_HOUSING_SERVICE_KEY`로 넣는 것을 권합니다. `--service-key` 인자는 셸 기록과 프로세스 목록에 남습니다.
-- 라이브러리는 예외 문구에 요청 주소를 넣지 않고, httpx 로그에 찍히는 요청 주소의 `serviceKey` 값을 가립니다.
+- 라이브러리는 예외 문구에 요청 주소를 넣지 않고, httpx 로그에 찍히는 요청 주소의 `serviceKey` 값과 텔레그램·디스코드·슬랙 토큰을 가립니다.
 - 이슈에 오류 문구나 응답을 붙일 때도 키가 들어 있지 않은지 한 번 더 확인해 주세요. 키가 새었다면 공공데이터포털에서 재발급하세요.
 
 ## 지원 버전

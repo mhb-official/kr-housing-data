@@ -45,7 +45,7 @@ class FakeToday(date):
 @pytest.fixture
 def clients(monkeypatch, make_http):
     """notify가 만드는 클라이언트를 가짜 서버에 붙이고, 날짜를 2027-01-14로 고정한다."""
-    monkeypatch.setattr(cli, "date", FakeToday)
+    monkeypatch.setattr(cli, "today_kst", FakeToday.today)
     handlers = {
         "ApplyhomeClient": (ApplyhomeClient, applyhome_routes),
         "LhClient": (LhClient, lh_echo),
@@ -262,7 +262,7 @@ def test_send_first_run_sends_everything(clients, outbox, tmp_path):
 
 
 def test_failed_send_is_not_remembered(clients, monkeypatch, tmp_path, capsys):
-    monkeypatch.setattr(cli, "date", FakeToday)
+    monkeypatch.setattr(cli, "today_kst", FakeToday.today)
     monkeypatch.setenv("DISCORD_WEBHOOK_URL", SECRET_HOOK)
 
     def failing_send(channel, messages, **_kw):
@@ -338,3 +338,31 @@ def test_onbid_over_limit_is_reported(clients, outbox, monkeypatch, tmp_path, ca
     monkeypatch.setattr(cli, "ONBID_NOTIFY_LIMIT", 0)
     cli.main(["notify", "--seen", str(tmp_path / "s.json"), "--source", "onbid", "--dry-run", "--send-first-run"])
     assert "앞 0건만 봤습니다" in capsys.readouterr().err
+
+
+SECRET_ENV = {
+    "TELEGRAM_BOT_TOKEN": "111:TOPSECRET",
+    "TELEGRAM_CHAT_ID": "5",
+    "DISCORD_WEBHOOK_URL": "https://discord.com/api/webhooks/1/TOPSECRET",
+    "SLACK_WEBHOOK_URL": "https://hooks.slack.com/services/T/B/TOPSECRET",
+}
+
+
+def test_tokens_stay_out_of_logs_and_repr(caplog):
+    caplog.set_level("DEBUG")
+    client = httpx.Client(transport=httpx.MockTransport(lambda _r: httpx.Response(200, json={})))
+    for channel in channels_from_env(SECRET_ENV):
+        send(channel, ["공고"], client=client, pause=0)
+        assert "TOPSECRET" not in repr(channel)
+    assert caplog.text.count("HTTP Request: POST") == 3 and "TOPSECRET" not in caplog.text
+
+
+@pytest.mark.parametrize("name", ["DISCORD_WEBHOOK_URL", "SLACK_WEBHOOK_URL"])
+def test_malformed_webhook_address(name):
+    with pytest.raises(NotifyError, match=name) as info:
+        channels_from_env({name: "discord.com/api/webhooks/1/TOPSECRET"})
+    assert "TOPSECRET" not in str(info.value)
+    (channel,) = channels_from_env({name: "https://example.com:TOPSECRET/x"})
+    with pytest.raises(NotifyError) as info:
+        send(channel, ["공고"], pause=0)
+    assert "TOPSECRET" not in str(info.value)

@@ -136,6 +136,12 @@ def test_redact():
     from kr_housing_data._http import redact
 
     assert redact("GET https://x/y?serviceKey=abc%2B1&page=2") == "GET https://x/y?serviceKey=***&page=2"
+    for url, shown in [
+        ("https://api.telegram.org/bot111:TOKEN/sendMessage", "https://api.telegram.org/bot***/sendMessage"),
+        ("https://discord.com/api/webhooks/1/TOKEN", "https://discord.com/api/webhooks/***"),
+        ("https://hooks.slack.com/services/T/B/TOKEN", "https://hooks.slack.com/***"),
+    ]:
+        assert redact(f'POST {url} "HTTP/1.1 200 OK"') == f'POST {shown} "HTTP/1.1 200 OK"'
 
 
 def test_xml_with_doctype_is_rejected(make_http):

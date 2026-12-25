@@ -21,14 +21,16 @@ def to_records(items: Iterable[Any], *, include_raw: bool = False) -> list[dict[
     return [_record(item, include_raw) for item in items]
 
 
-def _record(obj: Any, include_raw: bool) -> dict[str, Any]:
+def _record(obj: Any, include_raw: bool, *, unpack: bool = True) -> dict[str, Any]:
     row: dict[str, Any] = {}
     for f in dataclasses.fields(obj):
         value = getattr(obj, f.name)
         if f.name == "raw" and not include_raw:
             continue
         if dataclasses.is_dataclass(value) and not isinstance(value, type):
-            row.update(_record(value, include_raw))
+            row.update(_record(value, include_raw, unpack=unpack))
+        elif unpack and isinstance(value, tuple) and value and all(dataclasses.is_dataclass(v) for v in value):
+            row[f.name] = [_record(v, include_raw) for v in value]
         elif f.name != "raw":
             row[f.name] = value.value if isinstance(value, Enum) else value
         else:
@@ -45,7 +47,8 @@ def to_dataframe(items: Iterable[Any], *, include_raw: bool = False) -> pd.DataF
         import pandas as pd
     except ImportError as exc:  # pragma: no cover
         raise ImportError('pandas가 필요합니다: pip install "kr-housing-data[pandas]"') from exc
-    return pd.DataFrame(to_records(items, include_raw=include_raw))
+    # 접수 단계(stages)는 자료형 그대로 둔다. dict 목록으로 풀면 drop_duplicates 같은 함수가 오류를 낸다.
+    return pd.DataFrame([_record(item, include_raw, unpack=False) for item in items])
 
 
 __all__ = ["plain", "to_dataframe", "to_records"]

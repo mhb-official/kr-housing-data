@@ -17,22 +17,25 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 from .. import _parse as p
+from .._clock import today_kst
 from .._http import HttpClient
 from .._key import resolve_service_key
 from ..cache import Cache
 from ..errors import ApiError
 from ..regions import MERGED_GWANGJU_JEONNAM, normalize_sido
-from .models import LhAttachment, LhNotice, LhNoticeDetail, NoticeType
+from .models import OPEN_STATUSES, LhAttachment, LhNotice, LhNoticeDetail, NoticeType
 
 BASE_URL = "https://apis.data.go.kr/B552555"
 LIST_OPERATION = "lhLeaseNoticeInfo1/lhLeaseNoticeInfo1"
 DETAIL_OPERATION = "lhLeaseNoticeDtlInfo1/getLeaseNoticeDtlInfo1"
 PAGE_SIZE = 100
 MAX_PAGES = 50
+#: 아직 접수가 끝나지 않은 공고를 찾을 때 거슬러 올라가는 게시일. 예비입주자 상시모집은 2년 넘게 열려 있기도 하다.
+OPEN_LOOKBACK_DAYS = 3 * 365
 #: 시·도 짧은 이름 → LH 지역코드(``CNP_CD``). 광주·전남은 LH가 한 코드(12)로 묶는다.
 REGION_CODES = {
     "서울": "11",
@@ -73,7 +76,9 @@ def _merge(body: Any, operation: str) -> dict[str, Any]:
 
 def _lh_region(name: str) -> str:
     # LH는 광주·전남을 한 코드(12)로 묶고 이름을 ``전남광주통합특별시``로 준다(2026-12-15 실제 응답 확인).
-    return normalize_sido(name) or name
+    short = normalize_sido(name) or name
+    # "서울특별시 외"는 여러 시·도에서 함께 모집하는 공고다. "서울"로 줄이면 서울 공고로 잘못 읽힌다.
+    return f"{short} 외" if name.endswith(" 외") and not short.endswith(" 외") else short
 
 
 def notice_from_row(row: dict[str, Any]) -> LhNotice:
@@ -179,7 +184,7 @@ class LhClient:
         :param status: 공고중·접수중·접수마감·상담요청·정정공고중.
         :param name: 공고명에 든 글자.
         """
-        end = end or date.today()
+        end = end or today_kst()
         base: dict[str, Any] = {"PAN_ST_DT": start.strftime("%Y%m%d"), "PAN_ED_DT": end.strftime("%Y%m%d")}
         if region:
             sido = normalize_sido(region)
@@ -199,6 +204,27 @@ class LhClient:
                 if notice.pan_id:
                     seen.setdefault(notice.pan_id, notice)
         return sorted(seen.values(), key=lambda n: (n.posted_on or date.min, n.pan_id), reverse=True)
+
+    def open_notices(
+        self,
+        *,
+        types: Iterable[NoticeType | str] | None = None,
+        region: str | None = None,
+        name: str | None = None,
+    ) -> list[LhNotice]:
+        """아직 접수가 끝나지 않은 공고(공고중·정정공고중·접수중). 인자는 :meth:`notices`와 같다.
+
+        상시모집처럼 오래전에 올라와 아직 열려 있는 공고가 있어, 게시일이 아니라 상태로 찾는다.
+        """
+        kinds = list(types) if types else None
+        today = today_kst()
+        start = today - timedelta(days=OPEN_LOOKBACK_DAYS)
+        found: dict[str, LhNotice] = {}
+        for status in OPEN_STATUSES:
+            for notice in self.notices(start, today, types=kinds, region=region, status=status, name=name):
+                if notice.is_open:
+                    found.setdefault(notice.pan_id, notice)
+        return sorted(found.values(), key=lambda n: (n.posted_on or date.min, n.pan_id), reverse=True)
 
     def _list_rows(self, params: dict[str, Any]) -> list[dict[str, Any]]:
         rows: list[dict[str, Any]] = []

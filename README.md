@@ -14,8 +14,9 @@
 - **LH(한국토지주택공사)**: 분양·임대 공고 목록, 첨부 공고문, 청약 접수 기간
 - **온비드(한국자산관리공사)**: 부동산 공매 물건, 물건 상세, 입찰 결과(낙찰가·낙찰가율)
 - **청약 가점 계산**: 무주택기간·부양가족·통장 가입기간으로 84점 만점 가점을 계산하고, 최근 어느 지역·단지의 최저 당첨 가점에 닿는지 비교
-- **새 공고 알림**: 새로 올라온 청약·LH·공매 공고를 텔레그램·디스코드·슬랙으로. GitHub Actions 템플릿을 넣으면 서버 없이 돌아갑니다
-- **MCP 서버**: Claude·Codex 같은 AI 도구에서 위 데이터를 바로 조회
+- **새 공고 알림**: 새로 올라온 청약·LH·공매 공고를 텔레그램·디스코드·슬랙으로. 특별공급·1순위·2순위 접수일과 당첨자 발표일 하루 전에 한 번 더 알려 줍니다. GitHub Actions 템플릿을 넣으면 서버 없이 돌아갑니다
+- **내 조건으로 고르기**: 구·동 이름, 전용면적, 분양가 상한. 접수·발표 일정은 휴대폰 달력 파일(.ics)로도 저장
+- **MCP 서버**: Claude·Codex 같은 AI 도구에서 위 데이터를 바로 조회. "이번 주에 마감하는 서울 아파트"처럼 물어볼 수 있습니다
 
 같은 API를 쓰는 개인 도구가 많지만, 다들 페이지 넘김·날짜 형식·오류 처리를 처음부터 다시 짭니다.
 이 라이브러리는 그 반복을 없애려고 만들었습니다.
@@ -27,6 +28,7 @@
 | 날짜가 `2026-11-20`, `20261120`, `2026.11.20`, `202611201000` 등 제각각 | 모두 `datetime.date` / `datetime` |
 | 청약홈 분양가는 만원 단위 문자열(`"98,500"`) | 원 단위 `int` (`985_000_000`) |
 | 주택형 `"084.9904A"`에 면적이 섞여 있음 | `exclusive_area_m2=84.9904` |
+| 특별공급·1순위·2순위 접수일이 거주지역별로 열 몇 개 칸에 흩어져 있음 | `stages`에 단계별 기간으로 정리. 1순위 날짜가 지역마다 다르면 나눠 줌 |
 | 시·도 이름이 `서울` / `서울특별시` / 주소 문자열로 다름 | 짧은 이름(`서울`)으로 통일 |
 | LH·온비드는 광주·전남을 `전남광주통합특별시`로 묶음(온비드는 옛 이름을 받지 않음) | `"광주·전남"`으로 맞추고, 광주·전남으로 찾으면 통합 이름으로 보냄 |
 | 서비스마다 다른 페이지 넘김 | 자동으로 끝까지 |
@@ -55,7 +57,7 @@ pip install "kr-housing-data[pandas]"  # DataFrame 변환까지
 | 청약홈 | 분양정보(공고·주택형) | [15098547](https://www.data.go.kr/data/15098547/openapi.do) | `notices`, `notice`, `house_types` |
 | 청약홈 | 경쟁률·특별공급 신청현황·당첨 가점 | [15098905](https://www.data.go.kr/data/15098905/openapi.do) | `competition`, `special_supply_status`, `winning_scores` |
 | 청약홈 | 청약 신청·당첨자 월별 통계 | [15110812](https://www.data.go.kr/data/15110812/openapi.do) | `score_stats`, `age_stats` |
-| LH | 분양임대공고문 목록 | [15058530](https://www.data.go.kr/data/15058530/openapi.do) | `notices` |
+| LH | 분양임대공고문 목록 | [15058530](https://www.data.go.kr/data/15058530/openapi.do) | `notices`, `open_notices` |
 | LH | 공고별 상세정보 | [15057999](https://www.data.go.kr/data/15057999/openapi.do) | `detail` |
 | 온비드 | 부동산 물건목록 | [15157207](https://www.data.go.kr/data/15157207/openapi.do) | `items` |
 | 온비드 | 부동산 물건상세 | [15157247](https://www.data.go.kr/data/15157247/openapi.do) | `detail` |
@@ -214,6 +216,34 @@ krhousing onbid-results --month 2027-01 --region 서울 --format json
 
 모든 명령은 `--format table|json|csv`, `--service-key`, `--cache-dir`를 받습니다.
 
+### 내 조건에 맞는 공고, 달력 파일
+
+`cheongyak`과 `notify`는 구·동 이름, 전용면적, 분양가로 좁힐 수 있습니다.
+
+```bash
+krhousing cheongyak --month 2027-01 --region 서울 --place 강남구 --place 송파구 --min-area 59 --max-area 84 --max-price 1500000000
+krhousing cheongyak --month 2027-01 --region 서울 --ics 청약.ics      # 접수일·당첨자 발표일을 달력 파일로(lh도 가능)
+```
+
+- `--place`는 주소와 이름에서 글자를 찾습니다. 여러 번 주면 하나라도 맞는 공고가 나오고, `--place "부산 강서구"`처럼 띄어 적으면 둘 다 맞아야 합니다.
+- `--max-area 84`는 84.99㎡까지 포함합니다. 면적과 분양가는 한 주택형이 함께 만족해야 합니다.
+- 분양가는 주택형별 **최고가** 기준입니다. 공고에 주소·면적·분양가 자료가 비어 있으면 놓치지 않도록 남겨 둡니다.
+
+파이썬에서는 `filter_notices`, `to_calendar`를 씁니다.
+
+```python
+from kr_housing_data import ApplyhomeClient, filter_notices, to_calendar
+
+with ApplyhomeClient() as client:
+    found = client.notices(month="2027-01", region="서울")
+    fits = filter_notices(client, found, places=["강남구"], max_area=84, max_price=1_500_000_000)
+for fit in fits:
+    print(fit.notice.name, [t.house_type for t in fit.house_types])   # 조건에 맞는 주택형
+if fits:
+    with open("청약.ics", "w", encoding="utf-8", newline="") as f:
+        f.write(to_calendar(fit.notice for fit in fits))
+```
+
 ### 새로 올라온 것만 보기
 
 알림 봇이나 정기 실행(cron)에서는 지난번 이후 새로 나온 공고만 필요할 때가 많습니다.
@@ -257,7 +287,7 @@ with ApplyhomeClient() as client:
 새로 올라온 공고 2건
 
 [청약] 서울 · 가상동 예시아파트 (APT, 320세대)
-  접수 1/19~1/21 · 발표 1/27
+  접수 1/19~1/21 (특별공급 1/19, 1순위 1/20, 2순위 1/21) · 발표 1/27
   https://www.applyhome.co.kr/...
 
 [LH 국민임대] 경기 · 가상지구 국민임대주택 예비입주자 모집
@@ -265,13 +295,30 @@ with ApplyhomeClient() as client:
   https://apply.lh.or.kr/...
 ```
 
+`--remind`를 붙이면 접수일과 당첨자 발표일 하루 전에 한 번 더 알려 줍니다. `--remind 3`이면 사흘 전부터입니다(최대 14일).
+APT는 특별공급·1순위·2순위 접수일을 따로 알리고, 1순위 날짜가 거주지역마다 다르면 지역도 적습니다.
+같은 일정은 한 번만 보내고, 날짜가 바뀌면 다시 알립니다. 처음 실행에도 가까운 일정은 보냅니다.
+
+```text
+다가오는 청약 일정 1건
+
+▶ 내일(1/20 수) 1순위 접수일
+[청약] 서울 · 가상동 예시아파트 (APT, 320세대)
+  접수 1/19~1/21 (특별공급 1/19, 1순위 1/20, 2순위 1/21) · 발표 1/27
+  https://www.applyhome.co.kr/...
+  맞는 주택형 59.98A 9.8억
+```
+
 내 컴퓨터나 서버의 cron에서도 같은 명령을 씁니다. 보낼 곳 환경변수가 없으면 화면에 출력합니다.
 
 ```bash
 krhousing notify --seen ~/.krhousing/alert.json --region 서울 --source cheongyak --source lh --dry-run
+krhousing notify --seen ~/.krhousing/alert.json --source cheongyak --remind --region 서울 --place 강남구 --max-area 84
 krhousing notify --seen ~/.krhousing/onbid.json --source onbid --region 서울 --onbid-usage 주거용건물 --onbid-max-price 300000000
 ```
 
+- LH는 목록에 주소와 접수 시작일이 없습니다. `--place`는 공고명에서만 찾고, 일정은 접수 마감만 알립니다. `--min-area`·`--max-area`·`--max-price`는 청약홈 공고에만 적용됩니다.
+- 일정 알림은 참고용입니다. 정정 공고로 날짜가 바뀔 수 있으니 접수 전에 모집공고문을 확인하세요.
 - 보내기에 실패하면 기록하지 않습니다. 다음 실행에서 다시 보냅니다.
 - 한 번에 30건까지 자세히 보내고, 넘는 것은 건수만 적습니다(`--max-items`). 청약·LH·공매에서 고르게 골라 한쪽이 많아도 다른 쪽이 묻히지 않습니다.
 - 공매는 물건이 많습니다. 조건 없이 서울 전체를 보면 500건을 넘으니 `--onbid-usage 주거용건물`(용도), `--onbid-usage-detail 아파트`(세부 용도), `--onbid-max-price`로 좁혀 쓰세요.
@@ -288,7 +335,8 @@ krhousing-mcp   # stdio로 실행
 
 | 도구 | 하는 일 |
 |---|---|
-| `search_cheongyak` | 지역·월로 청약 공고 찾기 |
+| `search_cheongyak` | 월·시도로 청약 공고 찾기. 구·동, 전용면적, 분양가로 좁히기 |
+| `get_upcoming_schedule` | 앞으로 며칠 안의 접수일·마감일·당첨자 발표일(청약홈·LH), 오늘 접수 중인 공고 |
 | `get_house_types` | 주택형별 세대수·면적·분양가 |
 | `get_competition` | 주택형·순위·거주지역별 경쟁률 |
 | `get_special_supply` | 특별공급 유형별 신청 건수 |
@@ -300,6 +348,8 @@ krhousing-mcp   # stdio로 실행
 | `search_onbid` | 온비드 공매 물건 찾기 |
 | `get_onbid_item` | 공매 물건 상세 |
 | `get_onbid_results` | 공매 입찰 결과 |
+
+연결한 뒤 "이번 주에 접수 마감하는 서울 아파트 알려 줘", "강남구에 84㎡ 이하 15억 아래 공고 있어?"처럼 물어보면 됩니다.
 
 모든 도구는 읽기 전용입니다. 서비스 키는 환경변수 `KR_HOUSING_SERVICE_KEY`로만 받고, 없으면 신청 방법을 알려 주는 오류를 냅니다.
 
@@ -364,7 +414,7 @@ env = { KR_HOUSING_SERVICE_KEY = "발급받은 키" }
 
 ## 개발 상태
 
-현재 버전은 0.4.0입니다. 공개 API(클래스·메서드 이름)는 1.0 전까지 바뀔 수 있고, 바뀌면 [CHANGELOG](CHANGELOG.md)에 적습니다.
+현재 버전은 0.4.1입니다. 공개 API(클래스·메서드 이름)는 1.0 전까지 바뀔 수 있고, 바뀌면 [CHANGELOG](CHANGELOG.md)에 적습니다.
 
 2026-12-15에 실제 API로 서비스마다 한 번씩 불러 확인했습니다([scripts/live_check.py](scripts/live_check.py)).
 

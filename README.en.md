@@ -17,7 +17,9 @@ It wraps the read-only Open APIs on Korea's public data portal (data.go.kr), nee
 - **Onbid / 온비드 (KAMCO, Korea Asset Management Corp.)**: real-estate public-auction listings, item details, bid results
 - **Subscription-score calculator**: compute the 84-point 가점 (years without a home, dependents, savings-account
   period) and see which recent developments, by region, had a lowest winning score within reach
-- **New-notice alerts** to Telegram, Discord or Slack, with a ready-made GitHub Actions workflow (no server needed)
+- **New-notice alerts** to Telegram, Discord or Slack, plus a reminder the day before each application date (special
+  supply, 1st priority, 2nd priority) and winner announcement, with a ready-made GitHub Actions workflow (no server needed)
+- **Filters** by district, exclusive area and price cap, and calendar (`.ics`) export
 - **MCP server** for AI tools such as Claude and Codex
 
 ## What it normalizes
@@ -27,6 +29,7 @@ It wraps the read-only Open APIs on Korea's public data portal (data.go.kr), nee
 | Dates as `2026-11-20`, `20261120`, `2026.11.20`, `202611201000` | `datetime.date` / `datetime` |
 | Applyhome prices in units of 10,000 KRW as strings (`"98,500"`) | KRW `int` (`985_000_000`) |
 | Area hidden in the unit type (`"084.9904A"`) | `exclusive_area_m2=84.9904` |
+| Application dates for special supply, 1st and 2nd priority spread over a dozen columns by residence | `stages`: one period per stage, split by residence only when the dates differ |
 | Province names as `서울` / `서울특별시` / full addresses | short name (`서울`) |
 | Gwangju and Jeonnam merged as `전남광주통합특별시` (LH, Onbid; Onbid rejects the old names) | `"광주·전남"`; filters by 광주 or 전남 send the merged name |
 | Different paging per service | iterates to the end automatically |
@@ -55,7 +58,7 @@ Your account gets a single service key; it works for every service once that ser
 | Applyhome | Subscription notices and unit types | [15098547](https://www.data.go.kr/data/15098547/openapi.do) | `notices`, `notice`, `house_types` |
 | Applyhome | Competition rates, special supply, winning scores | [15098905](https://www.data.go.kr/data/15098905/openapi.do) | `competition`, `special_supply_status`, `winning_scores` |
 | Applyhome | Monthly applicant / winner statistics | [15110812](https://www.data.go.kr/data/15110812/openapi.do) | `score_stats`, `age_stats` |
-| LH | Sale / rental notice list | [15058530](https://www.data.go.kr/data/15058530/openapi.do) | `notices` |
+| LH | Sale / rental notice list | [15058530](https://www.data.go.kr/data/15058530/openapi.do) | `notices`, `open_notices` |
 | LH | Notice details | [15057999](https://www.data.go.kr/data/15057999/openapi.do) | `detail` |
 | Onbid | Real-estate item list | [15157207](https://www.data.go.kr/data/15157207/openapi.do) | `items` |
 | Onbid | Real-estate item detail | [15157247](https://www.data.go.kr/data/15157247/openapi.do) | `detail` |
@@ -128,7 +131,13 @@ records what is already listed and sends a one-line "started" message. To run it
 
 ```bash
 krhousing notify --seen alert.json --region 서울 --source cheongyak --source lh --dry-run
+krhousing notify --seen alert.json --source cheongyak --remind --region 서울 --place 강남구 --max-area 84
+krhousing cheongyak --month 2027-01 --region 서울 --ics cheongyak.ics
 ```
+
+`--remind [DAYS]` (default 1, up to 14) sends each upcoming date once: application dates by stage and the winner
+announcement for Applyhome, the closing date for LH. `--place`, `--min-area`, `--max-area` and `--max-price` narrow
+Applyhome notices; `--max-area 84` includes 84.99 m². LH lists carry no address, so `--place` looks only at the title there.
 
 ## MCP server
 
@@ -139,7 +148,7 @@ pip install "kr-housing-data[mcp]"
 krhousing-mcp   # stdio
 ```
 
-Tools (all read-only): `search_cheongyak`, `get_house_types`, `get_competition`, `get_special_supply`,
+Tools (all read-only): `search_cheongyak`, `get_upcoming_schedule`, `get_house_types`, `get_competition`, `get_special_supply`,
 `get_winners`, `get_winner_stats`, `calculate_cheongyak_score`, `find_notices_for_score`, `search_lh_notices`, `search_onbid`, `get_onbid_item`, `get_onbid_results`.
 The service key is read only from environment variables (`KR_HOUSING_SERVICE_KEY`, or `DATA_GO_KR_SERVICE_KEY` as a fallback); without either, tools return an error explaining how to get one.
 
@@ -183,7 +192,7 @@ See [examples/with_publicdatareader.py](examples/with_publicdatareader.py) for u
 
 ## Status
 
-The current release is 0.4.0; the API may change before 1.0 (see [CHANGELOG](CHANGELOG.md)).
+The current release is 0.4.1; the API may change before 1.0 (see [CHANGELOG](CHANGELOG.md)).
 On 2026-12-15 each data.go.kr service was called against the live APIs ([scripts/live_check.py](scripts/live_check.py)).
 Verified: Applyhome notices, unit types, competition, special supply, winning scores, monthly score statistics
 (`score_stats`); LH notices and details; Onbid items (including the province filter), details and bid results.
